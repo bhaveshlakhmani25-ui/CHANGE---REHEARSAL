@@ -59,55 +59,116 @@ Change Rehearsal is built to surface the second sentence, not the first.
 
 ## The demo scenario
 
-The live site runs one scenario end to end: **ShopFlow — "Add caching to Product API to improve response time."**
+**ShopFlow** is a small product / inventory / cart API that lives in [`examples/shopflow/`](examples/shopflow/). The engine builds it into a real git repo with three branches:
 
-- **Baseline:** after an inventory write, `GET /products/product-99` returns `stock: 1`.
-- **Candidate:** the new cache was never invalidated on write, so it returns `stock: 3`.
-- **Behavioral diff:** *Update Inventory Stock* → **Regression** (high severity); *Fetch Product Details* → **Intentional change**; *Add Item to Cart* → **Preserved**; *Checkout* → **Potentially affected**; *User Login* → **Not exercised**.
-- **Journey replay:** step 3, *Read Inventory*, is where the takes diverge.
-- **Evidence capsule:** the exact payloads, verdict, reproduction steps and a downloadable JSON.
+| Branch | What it changes |
+|---|---|
+| `main` | Baseline |
+| `feature/product-cache` | *"Add caching to Product API to improve response time."* Product reads are cached and a `Cache-Control` header is added, but inventory and price writes never invalidate the cache. |
+| `refactor/route-helpers` | A behavior-preserving refactor (the control case). |
 
-> Tip: a requirement containing the word `regression`, `build` or `config` makes the mock engine simulate that failure path, so you can see every outcome state.
+Rehearsing `main` → `feature/product-cache` on the real engine gives one of each verdict:
+
+- **Update Inventory Stock → Regression.** After setting stock to 1, baseline returns `stock: 1` but the candidate still serves the cached `stock: 3`. The protected behavior is contract-derived, so this is a regression.
+- **Price Change Visible → Potentially affected.** Same stale-cache bug, but the protected behavior is only inferred, so the engine won't call it a regression.
+- **Fetch Product Details → Intentional change.** The new `Cache-Control` header was declared as expected.
+- **Add Item and Checkout → Preserved.**
+- **User Login → Not exercised.** No scenario covers it, and the report says so.
+
+Rehearsing `main` → `refactor/route-helpers` comes back clean: 4 preserved, 0 regressions.
 
 ## Run it locally
 
-Requires **Node.js 20+**.
+Requires **Node.js 20+** and `git`.
 
 ```bash
 git clone https://github.com/bhaveshlakhmani25-ui/ibm-bob-hackathon.git
 cd ibm-bob-hackathon
-
-# Web UI (React + Vite)
-cd web
 npm install
-npm run dev          # http://localhost:5173
+cd web && npm install && cd ..
 ```
 
-Tests for each layer:
+**1. Start the engine** (API on `http://localhost:3001`):
 
 ```bash
-# from the repo root
-npm install && npm test                      # engine + CLI unit/integration tests (Vitest)
+npm run server
+```
+
+**2a. Use the web UI against it:**
+
+```bash
+cd web && VITE_REHEARSAL_API_URL=http://localhost:3001 npm run dev
+```
+
+The top bar shows **Live engine** when connected. Without `VITE_REHEARSAL_API_URL` the UI runs a built-in simulated demo, which is what the public Vercel site does.
+
+**2b. Or use the CLI:**
+
+```bash
+npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache \
+  --requirement "Add caching to Product API" --out table   # or json | markdown
+```
+
+`--repo ShopFlow` uses the bundled demo repo; pass a path to rehearse your own repository instead.
+
+**Tests:**
+
+```bash
+npm test                                     # engine, CLI, real ShopFlow rehearsals, API server (Vitest)
 cd integration && npm install && npm test    # JSON-schema contract validation + E2E smoke
 cd ../web && npx vitest run                  # UI tests (Vitest + Testing Library)
 ```
 
-There is also a CLI that talks to the engine API (default `http://localhost:3001`, override with `--api-url` or `REHEARSAL_API_URL`):
+## Rehearse your own service
 
-```bash
-npm run dev -- run --repo ./ShopFlow --base main --candidate feature/product-cache \
-  --requirement "Add caching to Product API" --out table   # or json | markdown
+Add a `change-rehearsal.json` to your repository. The engine reads it **from the base ref**, so a change can't weaken its own checks. See [`examples/shopflow/baseline/change-rehearsal.json`](examples/shopflow/baseline/change-rehearsal.json) for a full example.
+
+```json
+{
+  "service": { "start": "node server.mjs", "healthPath": "/health", "seedPath": "/test/seed" },
+  "seed": { "products": [{ "id": "p1", "price": 9.99, "stock": 3 }] },
+  "journeys": [
+    {
+      "id": "inventory-visibility-after-update",
+      "name": "Update Inventory Stock",
+      "steps": [
+        { "description": "Set stock to 1", "method": "PUT", "path": "/inventory/p1", "body": { "stock": 1 } },
+        { "description": "Read product", "method": "GET", "path": "/products/p1", "expect": "stock is 1" }
+      ]
+    }
+  ],
+  "protectedBehaviors": [
+    {
+      "id": "pb-inventory-freshness",
+      "description": "Product stock reflects the latest inventory write",
+      "observable": "stock",
+      "expectedOutcome": "stock equals the most recently written value",
+      "confidence": "contract_derived",
+      "severity": "high",
+      "journeys": ["inventory-visibility-after-update"]
+    }
+  ]
+}
 ```
+
+- **`service.start`** runs in a fresh git worktree for each side, with `PORT` set to a free port. **`seedPath`** (optional) is called with `seed` before each journey so both sides start from the same state.
+- **Verdicts** come from deterministic rules; no LLM decides anything:
+  - A difference on a protected behavior's `observable` field is a **regression** when the behavior's `confidence` is `contract_derived` or stronger. With `inferred` confidence it is only **potentially affected**.
+  - In a journey with no protected behavior linked, a step `expect` hint containing `intentional:` marks differences in that journey as expected.
+- Requests are HTTP/JSON. Transport headers such as `Date` are ignored, and timestamps and UUIDs in bodies are normalized.
 
 ## Architecture
 
 ```
-src/            Core engine + CLI (TypeScript)
-  engine/         pipeline, types, errors — see ARCHITECTURE.md and API_CONTRACT.md
+src/            Core engine, API server and CLI (TypeScript)
+  engine/         rehearse.ts (end-to-end run), scenario generator, executor + HttpAdapter,
+                  local runner (git worktrees), comparator, evidence capsule + report
+  server/         local engine API (npm run server), implements src/shared/contracts.ts
   cli/            `change-rehearsal run` with table / json / markdown output
   shared/         contracts.ts — the single source of truth for payload types
 integration/    JSON-schema contracts (input, report, error, rehearsal result) + fixtures + E2E smoke test
 web/            React 19 + Vite UI, strictly typed against src/shared/contracts.ts
+examples/       ShopFlow demo service (baseline + two candidate branches)
 docs/           PRD, technical architecture, schema & behavior model, demo plan
 bob_sessions/   Exported IBM Bob session screenshots for each contributor's work
 ```
@@ -119,15 +180,21 @@ The layers only talk through the contracts in `src/shared/contracts.ts` and `int
 Change Rehearsal was built for the **IBM Bob hackathon**. The hackathon is over; the project stays public as a working prototype.
 
 What works today:
-- The full UI flow: submit → progress → behavioral diff → journey replay → evidence capsule → developer actions.
-- The CLI, the engine pipeline modules and their tests, and the integration contracts with schema validation.
+- **A real end-to-end rehearsal.** The engine checks out both refs as git worktrees, starts both builds, runs the declared journeys against each over HTTP, compares the responses and produces the report, journey replays and evidence capsules.
+- **A local engine API** (`npm run server`) that the CLI and the web UI both use.
+- **The full UI flow on live data:** submit → progress → behavioral diff → journey replay → evidence capsule → developer actions.
+- Engine tests (604) including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
 
 Known limitations:
-- **The web app runs on a mock engine.** `web/src/services/api.ts` simulates the engine with the ShopFlow scenario; the live LLM comparator endpoints are stubbed.
-- **Fix generation is a proposal only.** "Generate fix" returns a suggested change and regression test; it never edits files.
-- One root engine test currently fails on `main`; the integration and web suites pass.
+- **The engine runs on your machine.** Services start as local processes, not in isolated containers, so only rehearse repositories you trust. The public Vercel site still uses the simulated demo.
+- **Only HTTP/JSON services, with journeys you declare.** There is no automatic impact analysis or scenario generation yet.
+- **Fix generation is a placeholder.** "Generate fix" returns a canned proposal; it never edits files.
+- Single-instance comparison: noise filtering covers transport headers, timestamps and UUIDs, but not other nondeterminism.
 
-Ideas for what's next: wiring the UI to the real engine API, a GitHub PR check that posts the behavioral diff, and running rehearsals against real repositories in an isolated sandbox.
+What's next:
+1. Hosted runs in a sandboxed microVM, so the website can rehearse a GitHub repo.
+2. A GitHub Action that posts the behavioral diff on pull requests.
+3. Diffy-style noise detection, static and coverage-based impact analysis, and an LLM intent judge that is measured on labelled diffs before it is trusted.
 
 ## Built with IBM Bob
 

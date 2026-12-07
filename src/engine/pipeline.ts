@@ -2,7 +2,8 @@
  * Change Rehearsal — Engine Pipeline
  *
  * Top-level orchestrator. Wires all modules together in the correct order.
- * This is the single entry point for the CLI and any future HTTP adapter.
+ * Legacy R01 pipeline: steps 3–7 are still stubs. The working end-to-end entry
+ * point is rehearse() in ./rehearse.ts, used by the API server.
  *
  * Owner: Reuben (engine)
  */

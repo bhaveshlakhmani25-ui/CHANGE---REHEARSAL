@@ -308,9 +308,10 @@ export function JourneyReplayView({
         const data = await getJourneyReplay(runId, journeyId);
         if (!cancelled) {
           setReplay(data);
-          // Auto-select the first divergent step, else first step
+          // Auto-select the step that carries the journey's verdict, else the first divergent step
+          const verdictIdx = data.steps.findIndex((s) => s.changed && s.verdict === data.overall_verdict);
           const divergentIdx = data.steps.findIndex((s) => s.changed);
-          setSelectedStepIndex(divergentIdx >= 0 ? divergentIdx : 0);
+          setSelectedStepIndex(verdictIdx >= 0 ? verdictIdx : divergentIdx >= 0 ? divergentIdx : 0);
         }
       } catch (err: unknown) {
         if (!cancelled) {

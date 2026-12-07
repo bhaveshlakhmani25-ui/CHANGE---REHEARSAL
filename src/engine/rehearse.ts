@@ -1,0 +1,401 @@
+/**
+ * Change Rehearsal — real end-to-end rehearsal (Phase 1 entry point)
+ *
+ * repo + base ref + candidate ref
+ *   → R01 repository loader + change extractor (git diff)
+ *   → change-rehearsal.json at the base ref (journeys + protected behaviors)
+ *   → R04 scenario plans
+ *   → baseline and candidate started from their own git worktrees
+ *   → R05 executor with the HttpAdapter
+ *   → R06 comparator → R07 capsule + report
+ *
+ * Deterministic: no LLM is involved in any verdict.
+ */
+
+import { loadRepository } from './repository/loader.js';
+import { extractChange } from './change/extractor.js';
+import { loadRehearsalConfig, toBehaviorModel } from './rehearsal-config.js';
+import { generateScenarioPlan } from './scenario/generator.js';
+import type { ScenarioPlan } from './scenario/model.js';
+import type { BehaviorJourney, BehaviorProtectedBehavior } from './behavior/model.js';
+import { RehearsalExecutor } from './execution/executor.js';
+import { HttpAdapter } from './execution/http-adapter.js';
+import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
+import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
+import { compareAll } from './comparison/comparator.js';
+import type { BehavioralDifferenceRecord } from './comparison/model.js';
+import { buildCapsule } from './evidence/capsule.js';
+import { buildReport, mapVerdict } from './evidence/report.js';
+import { EngineError } from './errors.js';
+import type {
+  BuildStatus,
+  EvidenceCapsule as UiCapsule,
+  Journey,
+  JourneyReplayDetail,
+  Observation,
+  RehearsalPhase,
+  RehearsalReport,
+  ReplayStepResult,
+} from '../shared/contracts.js';
+
+export interface RehearseInput {
+  repoPath: string;
+  baseRef: string;
+  candidateRef: string;
+  requirement?: string;
+  runId: string;
+}
+
+export interface RehearseProgress {
+  phase: RehearsalPhase;
+  baseline_build_status?: BuildStatus;
+  candidate_build_status?: BuildStatus;
+}
+
+export interface RehearseOutcome {
+  report: RehearsalReport;
+  /** Journey replay per journey id (only journeys that ran) */
+  replays: Record<string, JourneyReplayDetail>;
+  /** UI evidence capsule per journey id (only journeys that ran) */
+  capsules: Record<string, UiCapsule>;
+  /** Journey the UI should open first: the first regression, else the first difference */
+  focusJourneyId?: string;
+}
+
+/** Raised when a side cannot be started; the server reports it as build_failed. */
+export class BuildFailedError extends Error {
+  constructor(public readonly side: 'baseline' | 'candidate', public readonly cause: EngineError) {
+    super(`${side} failed to start: ${cause.message}`);
+  }
+}
+
+const SIDES = ['baseline', 'candidate'] as const;
+
+export async function rehearse(
+  input: RehearseInput,
+  onProgress: (p: RehearseProgress) => void = () => {},
+): Promise<RehearseOutcome> {
+  const startedAt = new Date().toISOString();
+  onProgress({ phase: 'loading_repository' });
+  const repo = await loadRepository({ localPath: input.repoPath });
+
+  onProgress({ phase: 'extracting_change' });
+  const change = await extractChange(repo, { baseRef: input.baseRef, candidateRef: input.candidateRef });
+  const affectedFiles = change.diffSummary.filesChanged.map((f) => f.path);
+  const diffSummary =
+    `${affectedFiles.length} file(s) changed, +${change.diffSummary.insertions} −${change.diffSummary.deletions}` +
+    (affectedFiles.length ? `: ${affectedFiles.join(', ')}` : '');
+
+  const worktrees: Worktree[] = [];
+  const services: RunningService[] = [];
+  try {
+    onProgress({ phase: 'compiling_journeys' });
+    const refs = { baseline: input.baseRef, candidate: input.candidateRef };
+    const trees = {} as Record<(typeof SIDES)[number], Worktree>;
+    for (const side of SIDES) {
+      trees[side] = await addWorktree(repo.localPath, refs[side], side);
+      worktrees.push(trees[side]);
+    }
+    // Journeys and protected behaviors come from the base ref, so a change cannot weaken its own checks.
+    const config = await loadRehearsalConfig(trees.baseline.dir);
+    const { journeys, behaviors } = toBehaviorModel(config);
+
+    onProgress({ phase: 'analyzing_impact' });
+    onProgress({ phase: 'resolving_protected_behaviors' });
+    onProgress({ phase: 'planning_scenarios' });
+    const generation = generateScenarioPlan(journeys, behaviors);
+
+    const targets = {} as Record<(typeof SIDES)[number], ExecutionTarget>;
+    const builds: RehearseProgress = { phase: 'running_baseline', baseline_build_status: 'pending', candidate_build_status: 'pending' };
+    for (const side of SIDES) {
+      onProgress({ ...builds, phase: side === 'baseline' ? 'running_baseline' : 'running_candidate' });
+      try {
+        const svc = await startService(trees[side].dir, config.service.start, config.service.healthPath);
+        services.push(svc);
+        targets[side] = { kind: side, revision: refs[side], serviceBaseUrl: svc.baseUrl };
+        builds[`${side}_build_status`] = 'success';
+      } catch (err) {
+        builds[`${side}_build_status`] = 'failed';
+        onProgress({ ...builds, phase: side === 'baseline' ? 'running_baseline' : 'running_candidate' });
+        throw err instanceof EngineError ? new BuildFailedError(side, err) : err;
+      }
+    }
+
+    const executor = new RehearsalExecutor({ adapter: new HttpAdapter(), stepTimeoutMs: 10_000 });
+    const paired: PairedExecutionResult[] = [];
+    for (const plan of generation.plans) {
+      paired.push(await executor.executeScenarioPair(plan, targets.baseline, targets.candidate, input.runId));
+    }
+
+    onProgress({ ...builds, phase: 'comparing' });
+    const comparisonInputs = generation.plans.map((plan, i) => ({
+      pairedResult: paired[i],
+      scenarioPlan: plan,
+      protectedBehaviors: behaviors,
+    }));
+    const comparison = compareAll(comparisonInputs);
+
+    onProgress({ ...builds, phase: 'generating_report' });
+    const journeyById = new Map(journeys.map((j) => [j.id, j]));
+    const engineCapsule = buildCapsule({
+      rehearsalRunId: input.runId,
+      changeSummary: diffSummary,
+      ...(input.requirement ? { requirementSummary: input.requirement } : {}),
+      pairedResults: paired,
+      differences: comparison.differences,
+      scenarioPlans: generation.plans,
+      protectedBehaviors: behaviors,
+      journeyMetadata: new Map(journeys.map((j) => [j.id, { journeyId: j.id, name: j.name, description: j.description }])),
+    });
+
+    const report = buildReport({
+      capsule: engineCapsule,
+      jsonPath: `artifacts/${input.runId}/capsule.json`,
+      markdownPath: `artifacts/${input.runId}/report.md`,
+      changeSummary: {
+        base_ref: input.baseRef,
+        candidate_ref: input.candidateRef,
+        diff_summary: diffSummary,
+        affected_files: affectedFiles,
+      },
+      requirement: { text: input.requirement ?? '', source: 'free_text' },
+      intent: { description: input.requirement ?? diffSummary, expected_changes: [] },
+    });
+
+    // Real journeys (with steps) instead of the capsule's lightweight refs.
+    report.journeys = journeys.map(toContractJourney);
+    // Journeys the planner could not turn into scenarios are reported, not dropped.
+    for (const u of generation.unexercised) {
+      report.behavioral_diff_rows.push({
+        journey_id: u.sourceId,
+        journey_name: u.sourceName,
+        verdict: 'not_exercised',
+        is_expected_change: false,
+      });
+      report.summary.not_exercised += 1;
+    }
+    report.summary.total_journeys = journeys.length;
+
+    const replays: Record<string, JourneyReplayDetail> = {};
+    const capsules: Record<string, UiCapsule> = {};
+    for (const [i, plan] of generation.plans.entries()) {
+      const diff = comparison.differences.find((d) => d.scenarioId === plan.id);
+      const journey = journeyById.get(plan.traceability.sourceJourneyId);
+      if (!diff || !journey) continue;
+      replays[journey.id] = toReplay(input.runId, journey, plan, paired[i], diff, behaviors);
+      capsules[journey.id] = toUiCapsule({
+        runId: input.runId,
+        startedAt,
+        report,
+        journey,
+        replay: replays[journey.id],
+        diff,
+        behaviors,
+      });
+    }
+
+    // Regression evidence = the step that actually diverged, not every step's snapshot.
+    for (const regression of report.regressions) {
+      const step = mainDivergence(replays[regression.journey_id]);
+      if (step?.baseline_result && step.candidate_result) {
+        regression.evidence.baseline_observation = step.baseline_result;
+        regression.evidence.candidate_observation = step.candidate_result;
+      }
+    }
+
+    const rows = report.behavioral_diff_rows;
+    const focus =
+      rows.find((r) => r.verdict === 'regression') ??
+      rows.find((r) => r.verdict !== 'preserved' && r.verdict !== 'not_exercised');
+
+    onProgress({ ...builds, phase: 'completed' });
+    return { report, replays, capsules, ...(focus ? { focusJourneyId: focus.journey_id } : {}) };
+  } finally {
+    services.forEach((s) => s.stop());
+    await Promise.all(worktrees.map((w) => w.remove()));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Engine → UI contract mappers
+// ---------------------------------------------------------------------------
+
+function toContractJourney(j: BehaviorJourney): Journey {
+  return {
+    id: j.id,
+    name: j.name,
+    description: j.description,
+    type: 'api',
+    source: 'developer',
+    confidence: j.confidence,
+    steps: j.steps.map((s) => ({
+      id: s.id,
+      sequence: s.sequence,
+      action_type: 'http',
+      description: s.description,
+      input: s.input ?? {},
+      ...(s.expectedHint ? { expected_hint: s.expectedHint } : {}),
+    })),
+  };
+}
+
+function toObservation(side: 'baseline' | 'candidate', step: StepExecutionResult | undefined): Observation | null {
+  const obs = step?.observations[0];
+  if (!step || !obs) return null;
+  return {
+    side,
+    raw_output: JSON.stringify(obs.value),
+    normalized_output: (obs.normalizedValue ?? {}) as Record<string, unknown>,
+    captured_at: new Date().toISOString(),
+  };
+}
+
+function describeStep(step: ScenarioPlan['steps'][number]): string {
+  const input = step.input ?? {};
+  return `${String(input['method'] ?? 'GET')} ${String(input['path'] ?? '')}`;
+}
+
+function toReplay(
+  runId: string,
+  journey: BehaviorJourney,
+  plan: ScenarioPlan,
+  paired: PairedExecutionResult,
+  diff: BehavioralDifferenceRecord,
+  behaviors: BehaviorProtectedBehavior[],
+): JourneyReplayDetail {
+  const overall = mapVerdict(diff.verdict);
+  // A step only carries the regression if it touches a protected field; other diffs in the journey are context.
+  const protectedFields = behaviors
+    .filter((b) => b.relatedJourneyIds.includes(journey.id))
+    .map((b) => b.observable.toLowerCase());
+  const touchesProtected = (field: string) =>
+    field.toLowerCase().split(/[.[\]]+/).some((seg) => protectedFields.includes(seg));
+  const steps: ReplayStepResult[] = [...plan.steps]
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((step) => {
+      const cmp = diff.stepResults.find((r) => r.sequence === step.sequence);
+      const changed = !!cmp && (cmp.fieldDiffs.length > 0 || cmp.baselineMissing || cmp.candidateMissing);
+      return {
+        step_id: step.id,
+        sequence: step.sequence,
+        name: step.description,
+        action: describeStep(step),
+        ...(step.expectedObservation ? { expected_hint: step.expectedObservation } : {}),
+        baseline_result: toObservation('baseline', paired.baseline.steps.find((s) => s.sequence === step.sequence)),
+        candidate_result: toObservation('candidate', paired.candidate.steps.find((s) => s.sequence === step.sequence)),
+        verdict: !changed
+          ? 'preserved'
+          : overall === 'regression' && !cmp!.fieldDiffs.some((f) => touchesProtected(f.field))
+            ? 'potentially_affected'
+            : overall,
+        confidence_source: diff.confidence,
+        changed,
+        ...(changed
+          ? {
+              explanation: cmp!.fieldDiffs
+                .map((f) => `${f.field}: baseline ${JSON.stringify(f.baselineValue)} → candidate ${JSON.stringify(f.candidateValue)}`)
+                .join('; '),
+            }
+          : {}),
+      };
+    });
+  return {
+    run_id: runId,
+    journey: toContractJourney(journey),
+    overall_verdict: overall,
+    confidence_source: diff.confidence,
+    steps,
+  };
+}
+
+/** The step with the most diverging fields; ties go to the later step, where journeys assert. */
+function mainDivergence(replay: JourneyReplayDetail | undefined): ReplayStepResult | undefined {
+  const width = (st: ReplayStepResult) => (st.explanation ? st.explanation.split('; ').length : 0);
+  return replay?.steps.filter((st) => st.changed).reduce<ReplayStepResult | undefined>(
+    (best, st) => (!best || width(st) >= width(best) ? st : best),
+    undefined,
+  );
+}
+
+const CONFIDENCE_SCORE = { confirmed: 1, test_derived: 0.75, contract_derived: 0.5, inferred: 0.25 } as const;
+
+function toUiCapsule(args: {
+  runId: string;
+  startedAt: string;
+  report: RehearsalReport;
+  journey: BehaviorJourney;
+  replay: JourneyReplayDetail;
+  diff: BehavioralDifferenceRecord;
+  behaviors: BehaviorProtectedBehavior[];
+}): UiCapsule {
+  const { runId, startedAt, report, journey, replay, diff, behaviors } = args;
+  const behavior =
+    behaviors.find((b) => b.id === diff.protectedBehaviorId) ??
+    behaviors.find((b) => b.relatedJourneyIds.includes(journey.id));
+  const verdict = replay.overall_verdict;
+  const focusStep = mainDivergence(replay) ?? replay.steps[replay.steps.length - 1];
+  const empty = (side: 'baseline' | 'candidate'): Observation => ({
+    side,
+    raw_output: '',
+    normalized_output: {},
+    captured_at: new Date().toISOString(),
+  });
+  const regression = report.regressions.find((r) => r.journey_id === journey.id);
+
+  return {
+    metadata: { capsule_format_version: '1.0', run_id: runId, generated_at: report.generated_at },
+    requirement: report.requirement,
+    change: {
+      base_ref: report.change.base_ref,
+      candidate_ref: report.change.candidate_ref,
+      diff_summary: report.change.diff_summary,
+      affected_files: report.change.affected_files,
+    },
+    rehearsal: {
+      started_at: startedAt,
+      completed_at: new Date().toISOString(),
+      baseline_build_status: 'success',
+      candidate_build_status: 'success',
+    },
+    journey: {
+      journey_id: journey.id,
+      journey_name: journey.name,
+      journey_description: journey.description,
+      journey_type: 'api',
+      journey_source: 'developer',
+    },
+    ...(behavior
+      ? {
+          protected_behavior: {
+            id: behavior.id,
+            description: behavior.description,
+            source: behavior.confidence,
+            confidence: CONFIDENCE_SCORE[behavior.confidence],
+          },
+        }
+      : {}),
+    verdict: {
+      verdict,
+      final_verdict: report.summary.verdict,
+      ...(behavior
+        ? {
+            protected_behavior_confidence: CONFIDENCE_SCORE[behavior.confidence],
+            confidence_source: behavior.confidence,
+          }
+        : {}),
+      ...(regression ? { severity: regression.severity, recommended_action: regression.recommended_action } : {}),
+    },
+    behavioral_evidence: {
+      baseline_observation: focusStep?.baseline_result ?? empty('baseline'),
+      candidate_observation: focusStep?.candidate_result ?? empty('candidate'),
+      changed: replay.steps.some((s) => s.changed),
+      diff_detail: diff.detail,
+      explanation: diff.summary,
+    },
+    replay_steps: replay.steps,
+    reproduction: {
+      scenario_id: diff.scenarioId,
+      steps: replay.steps.map((s) => `${s.sequence}. ${s.action} — ${s.name}`),
+    },
+  };
+}
