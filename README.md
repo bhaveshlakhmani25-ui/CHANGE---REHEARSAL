@@ -82,8 +82,8 @@ Rehearsing `main` → `refactor/route-helpers` comes back clean: 4 preserved, 0 
 Requires **Node.js 20+** and `git`.
 
 ```bash
-git clone https://github.com/bhaveshlakhmani25-ui/ibm-bob-hackathon.git
-cd ibm-bob-hackathon
+git clone https://github.com/bhaveshlakhmani25-ui/CHANGE---REHEARSAL.git
+cd CHANGE---REHEARSAL
 npm install
 cd web && npm install && cd ..
 ```

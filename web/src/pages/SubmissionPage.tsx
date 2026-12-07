@@ -15,7 +15,7 @@ import { isLiveEngine, startRehearsal } from "../services/api";
 import { RehearsalProgressView } from "./RehearsalProgressView";
 import { BehavioralDiffView } from "./BehavioralDiffView";
 
-const REPO_URL = "https://github.com/bhaveshlakhmani25-ui/ibm-bob-hackathon";
+const REPO_URL = "https://github.com/bhaveshlakhmani25-ui/CHANGE---REHEARSAL";
 
 /** Two overprinted squares: baseline (blue) and candidate (pink). */
 const Mark = () => (
