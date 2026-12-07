@@ -350,20 +350,20 @@ export const getRehearsalReport = async (
           scenario_id: "sc-2",
           baseline_observation: {
             side: "baseline",
-            raw_output: JSON.stringify({ status: 200, body: { id: "product-99", name: "Widget", stock: 3, price: 9.99 } }),
-            normalized_output: { status: 200, body: { id: "product-99", name: "Widget", stock: 3, price: 9.99 } },
+            raw_output: JSON.stringify({ status: 200, body: { id: "product-99", name: "Widget", stock: 1, price: 9.99 } }),
+            normalized_output: { status: 200, body: { id: "product-99", name: "Widget", stock: 1, price: 9.99 } },
             captured_at: "2025-01-15T09:02:10Z",
           },
           candidate_observation: {
             side: "candidate",
-            raw_output: JSON.stringify({ status: 200, body: { id: "product-99", name: "Widget", stock: 10, price: 9.99 } }),
-            normalized_output: { status: 200, body: { id: "product-99", name: "Widget", stock: 10, price: 9.99 } },
+            raw_output: JSON.stringify({ status: 200, body: { id: "product-99", name: "Widget", stock: 3, price: 9.99 } }),
+            normalized_output: { status: 200, body: { id: "product-99", name: "Widget", stock: 3, price: 9.99 } },
             captured_at: "2025-01-15T09:02:25Z",
           },
           reproduction_steps: [
-            "POST /inventory/product-99 with { stock: 3 }",
+            "POST /inventory/product-99 with { stock: 1 }",
             "GET /products/product-99",
-            "Observe candidate returns stale stock=10 instead of 3",
+            "Observe candidate returns stale stock=3 instead of 1",
           ],
           affected_files: [
             "src/services/CacheService.ts",
@@ -466,7 +466,7 @@ export const getJourneyReplay = async (
   // MOCK REPLAY — deterministic ShopFlow journey, isolated to this function.
   // Replace with real engine data when Reuben's replay endpoint is wired in.
   //
-  // Divergence: Step 3 (Read Inventory) — candidate returns stale stock=10
+  // Divergence: Step 3 (Read Inventory) — candidate returns stale stock=3
   // instead of the updated value stock=1 that the baseline correctly reflects.
   // The `changed: true` flag is set ONLY on step 3 by the engine.
   // ---------------------------------------------------------------------------

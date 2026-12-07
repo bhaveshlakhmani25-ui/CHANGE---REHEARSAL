@@ -1,0 +1,542 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T00:00:00Z",
+  "title": "Design System: Change Rehearsal",
+  "extensions": {
+    "colorMeta": {
+      "riso-blue": {
+        "role": "primary",
+        "displayName": "Riso Blue",
+        "canonical": "#2f5bff",
+        "oklch": "oklch(55.2% 0.247 266.2)",
+        "tonalRamp": [
+          "#090051",
+          "#07007f",
+          "#1126b0",
+          "#2449e4",
+          "#4070ff",
+          "#669aff",
+          "#8fc2ff",
+          "#baeaff"
+        ]
+      },
+      "riso-blue-tint": {
+        "role": "primary",
+        "displayName": "Riso Blue Tint",
+        "canonical": "#cfd9ff",
+        "oklch": "oklch(89.0% 0.053 273.7)",
+        "tonalRamp": [
+          "#080a14",
+          "#212432",
+          "#3c4153",
+          "#5a6076",
+          "#7a819c",
+          "#9ba4c3",
+          "#bec8eb",
+          "#e3edff"
+        ]
+      },
+      "fluoro-pink": {
+        "role": "primary",
+        "displayName": "Fluoro Pink",
+        "canonical": "#ff4f9a",
+        "oklch": "oklch(69.2% 0.220 358.6)",
+        "tonalRamp": [
+          "#2b000a",
+          "#530024",
+          "#7e0041",
+          "#ab1a60",
+          "#db3981",
+          "#ff5ca3",
+          "#ff8cc7",
+          "#ffbaed"
+        ]
+      },
+      "fluoro-pink-tint": {
+        "role": "primary",
+        "displayName": "Fluoro Pink Tint",
+        "canonical": "#ffd3e6",
+        "oklch": "oklch(91.0% 0.055 350.4)",
+        "tonalRamp": [
+          "#12070c",
+          "#2f2027",
+          "#4f3b44",
+          "#725964",
+          "#977886",
+          "#bd9aa9",
+          "#e5bcce",
+          "#ffe1f3"
+        ]
+      },
+      "highlighter-yellow": {
+        "role": "secondary",
+        "displayName": "Highlighter Yellow",
+        "canonical": "#ffe14d",
+        "oklch": "oklch(90.9% 0.163 97.5)",
+        "tonalRamp": [
+          "#130a00",
+          "#302400",
+          "#504100",
+          "#726100",
+          "#978208",
+          "#bda526",
+          "#e5c93e",
+          "#ffef64"
+        ]
+      },
+      "highlighter-yellow-tint": {
+        "role": "secondary",
+        "displayName": "Highlighter Yellow Tint",
+        "canonical": "#fff3b0",
+        "oklch": "oklch(95.8% 0.086 99.2)",
+        "tonalRamp": [
+          "#0e0b00",
+          "#2a250e",
+          "#484325",
+          "#69623e",
+          "#8b8358",
+          "#afa673",
+          "#d5cb90",
+          "#fcf0ae"
+        ]
+      },
+      "stamp-red": {
+        "role": "tertiary",
+        "displayName": "Stamp Red",
+        "canonical": "#c9281a",
+        "oklch": "oklch(54.3% 0.198 29.9)",
+        "tonalRamp": [
+          "#310000",
+          "#5b0000",
+          "#860000",
+          "#b4170b",
+          "#dc4737",
+          "#fd7562",
+          "#ffa18d",
+          "#ffccb9"
+        ]
+      },
+      "stamp-red-tint": {
+        "role": "tertiary",
+        "displayName": "Stamp Red Tint",
+        "canonical": "#f9d6d0",
+        "oklch": "oklch(90.4% 0.040 29.4)",
+        "tonalRamp": [
+          "#110907",
+          "#2e2220",
+          "#4e3e3b",
+          "#705c58",
+          "#947c78",
+          "#ba9e99",
+          "#e1c1bb",
+          "#ffe6e0"
+        ]
+      },
+      "pass-green": {
+        "role": "tertiary",
+        "displayName": "Pass Green",
+        "canonical": "#0a7a52",
+        "oklch": "oklch(51.3% 0.111 161.3)",
+        "tonalRamp": [
+          "#001402",
+          "#003116",
+          "#005130",
+          "#00744d",
+          "#40956e",
+          "#6db793",
+          "#98dab8",
+          "#c4fedf"
+        ]
+      },
+      "pass-green-tint": {
+        "role": "tertiary",
+        "displayName": "Pass Green Tint",
+        "canonical": "#c9ecd9",
+        "oklch": "oklch(91.3% 0.045 161.7)",
+        "tonalRamp": [
+          "#050d09",
+          "#1c2822",
+          "#36463e",
+          "#53675c",
+          "#71897c",
+          "#91ad9e",
+          "#b2d2c1",
+          "#d6f8e6"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#e9e7e2",
+        "oklch": "oklch(92.8% 0.007 88.6)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#262521",
+          "#43423e",
+          "#63615d",
+          "#84827e",
+          "#a7a5a0",
+          "#cbc9c4",
+          "#f0eee9"
+        ]
+      },
+      "paper-raised": {
+        "role": "neutral",
+        "displayName": "Raised Paper",
+        "canonical": "#f7f5f0",
+        "oklch": "oklch(97.0% 0.007 88.6)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#262521",
+          "#43423e",
+          "#63615d",
+          "#84827e",
+          "#a7a5a0",
+          "#cbc9c4",
+          "#f0eee9"
+        ]
+      },
+      "paper-sunk": {
+        "role": "neutral",
+        "displayName": "Sunk Paper",
+        "canonical": "#dcd9d2",
+        "oklch": "oklch(88.6% 0.010 87.5)",
+        "tonalRamp": [
+          "#0d0b07",
+          "#272520",
+          "#44423c",
+          "#64615b",
+          "#85827c",
+          "#a8a59e",
+          "#ccc9c2",
+          "#f1eee7"
+        ]
+      },
+      "paper-white": {
+        "role": "neutral",
+        "displayName": "Paper White",
+        "canonical": "#ffffff",
+        "oklch": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111111",
+        "oklch": "oklch(17.8% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#3b3833",
+        "oklch": "oklch(34.2% 0.010 80.7)",
+        "tonalRamp": [
+          "#0d0b07",
+          "#272520",
+          "#45423c",
+          "#64615b",
+          "#85827c",
+          "#a8a49e",
+          "#ccc9c2",
+          "#f2eee7"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#5c584f",
+        "oklch": "oklch(46.1% 0.015 86.9)",
+        "tonalRamp": [
+          "#0e0b05",
+          "#28251d",
+          "#454239",
+          "#656158",
+          "#868278",
+          "#a9a59b",
+          "#cdc9be",
+          "#f3eee3"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Landing hero headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section titles and the active-phase title."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Take-card heads, outcome titles, empty states, step headings, screen titles (1.2–1.6rem)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running copy; ledes near 34rem, notes 44–60ch."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "All button text, Archivo narrowed to 88% width."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field-label chips, verdict badges, status text. Uppercase, narrowed ~80%. Names fields and states; never a kicker above a heading."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Payloads, routes, run IDs, branch names, scores, timers (tabular). Ligatures off."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-sm",
+        "value": "3px 3px 0 var(--ink)",
+        "purpose": "Buttons, focused inputs, error banners."
+      },
+      {
+        "name": "shadow",
+        "value": "6px 6px 0 var(--ink)",
+        "purpose": "Take cards, step strip, scoreboard, outcome panels, large buttons."
+      },
+      {
+        "name": "shadow-lg",
+        "value": "10px 10px 0 var(--ink)",
+        "purpose": "Outermost screen panel and the submission form."
+      },
+      {
+        "name": "shadow-hover",
+        "value": "5px 5px 0 var(--ink)",
+        "purpose": "Button hover (large buttons use 8px 8px)."
+      },
+      {
+        "name": "shadow-pressed",
+        "value": "0 0 0 var(--ink)",
+        "purpose": "Button active: pressed into its shadow."
+      },
+      {
+        "name": "shadow-pink",
+        "value": "3px 3px 0 var(--pink)",
+        "purpose": "Ink-filled objects (topbar CTA; 6px on the JSON preview)."
+      }
+    ],
+    "borders": [
+      {
+        "name": "line",
+        "value": "3px solid var(--ink)",
+        "purpose": "Panels, slabs, section rules."
+      },
+      {
+        "name": "line-thin",
+        "value": "2px solid var(--ink)",
+        "purpose": "Buttons, inputs, chips, internal cells."
+      },
+      {
+        "name": "stamp",
+        "value": "4px solid currentColor",
+        "purpose": "Verdict stamps only."
+      },
+      {
+        "name": "absent",
+        "value": "dashed + repeating-linear-gradient(135deg, var(--paper-sunk) 0 6px, var(--paper) 6px 12px)",
+        "purpose": "Disabled, pending, not exercised."
+      }
+    ],
+    "textures": [
+      {
+        "name": "paper-grain",
+        "value": "fixed body::after SVG feTurbulence (baseFrequency .85), opacity 0.32, mix-blend-mode multiply",
+        "purpose": "Grain over the whole page."
+      },
+      {
+        "name": "halftone",
+        "value": "radial-gradient(var(--ink) 1.3px, transparent 1.6px) 9px grid, opacity 0.55; Run slab uses rgba(0,0,0,.22) 1.4px on 10px",
+        "purpose": "Printed shadow field and slab texture."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "All transitions and entrances."
+      },
+      {
+        "name": "press",
+        "value": "120ms ease-out on transform and box-shadow",
+        "purpose": "Button hover/active."
+      },
+      {
+        "name": "misregister",
+        "value": "900ms ease-out 250ms, translate(-14px,-16px) opacity .4 to none",
+        "purpose": "Candidate take entrance."
+      },
+      {
+        "name": "stamp",
+        "value": "480ms ease-out 1050ms, rotate(-9deg) scale(2.4) to scale(1)",
+        "purpose": "Hero REGRESSION stamp."
+      },
+      {
+        "name": "stamp-sm",
+        "value": "420ms ease-out 150ms, rotate(-3deg) scale(1.8) to scale(1)",
+        "purpose": "Scoreboard overall result."
+      },
+      {
+        "name": "blink",
+        "value": "1s steps(2, jump-none) infinite",
+        "purpose": "Live status dot and active stage dot."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation/transition 0.01ms",
+        "purpose": "prefers-reduced-motion kill switch."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "1080px"
+      },
+      {
+        "name": "md",
+        "value": "860px"
+      },
+      {
+        "name": "sm",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Yellow slab; the main action. Presses into its shadow.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Start a rehearsal</button>",
+      "css": ".ds-btn { --btn-bg: var(--paper-raised); display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--font-ui); font-stretch: 88%; font-weight: 750; font-size: 0.95rem; line-height: 1.1; letter-spacing: 0.01em; color: var(--ink); background: var(--btn-bg); border: 2px solid var(--ink); border-radius: 0; padding: 0.6rem 1rem; box-shadow: 3px 3px 0 var(--ink); cursor: pointer; transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-btn:hover { transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--ink); } .ds-btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); } .ds-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; } .ds-btn-primary { --btn-bg: var(--yellow); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Raised-paper slab for secondary actions; ghost variant is transparent.",
+      "html": "<button class=\"ds-btn\">Evidence Capsule</button>",
+      "css": ".ds-btn { --btn-bg: var(--paper-raised); display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--font-ui); font-stretch: 88%; font-weight: 750; font-size: 0.95rem; line-height: 1.1; letter-spacing: 0.01em; color: var(--ink); background: var(--btn-bg); border: 2px solid var(--ink); border-radius: 0; padding: 0.6rem 1rem; box-shadow: 3px 3px 0 var(--ink); cursor: pointer; transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-btn:hover { transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--ink); } .ds-btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); } .ds-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Square field; focus whitens and gains a hard shadow.",
+      "html": "<input class=\"ds-input\" type=\"text\" value=\"feature/product-cache\">",
+      "css": ".ds-input { font-family: var(--font-ui); font-size: 1rem; color: var(--ink); background: var(--paper-raised); border: 2px solid var(--ink); border-radius: 0; padding: 0.65rem 0.8rem; transition: box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms; } .ds-input:focus, .ds-input:focus-visible { outline: none; background: #fff; box-shadow: 3px 3px 0 var(--ink); }"
+    },
+    {
+      "name": "Topbar",
+      "kind": "nav",
+      "refersTo": "",
+      "description": "Sticky paper bar, 3px rule, overprinted mark, ink CTA with pink shadow.",
+      "html": "<nav class=\"ds-topbar\"><span class=\"ds-wordmark\">Change Rehearsal</span><span class=\"ds-links\"><a href=\"#\">How it works</a><a class=\"ds-cta\" href=\"#\">Run the demo</a></span></nav>",
+      "css": ".ds-topbar { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 0.85rem 1.5rem; background: var(--paper); border-bottom: 3px solid var(--ink); font-family: var(--font-ui); } .ds-wordmark { font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; letter-spacing: -0.03em; } .ds-links { display: flex; gap: 1.75rem; align-items: center; font-weight: 650; } .ds-links a { color: var(--ink); text-decoration: none; } .ds-links a:not(.ds-cta):hover { text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: var(--pink); } .ds-cta { padding: 0.45rem 0.9rem; background: var(--ink); color: var(--paper) !important; box-shadow: 3px 3px 0 var(--pink); transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-cta:hover { transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--pink); } .ds-links a:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }"
+    },
+    {
+      "name": "Verdict Badges",
+      "kind": "chip",
+      "refersTo": "verdict-regression",
+      "description": "Rubber-stamp chips, one fill per verdict.",
+      "html": "<span class=\"ds-verdict ds-v-pres\">Preserved</span> <span class=\"ds-verdict ds-v-int\">Intentional</span> <span class=\"ds-verdict ds-v-reg\">Regression</span> <span class=\"ds-verdict ds-v-pot\">Potentially affected</span> <span class=\"ds-verdict ds-v-none\">Not exercised</span>",
+      "css": ".ds-verdict { font-family: var(--font-ui); font-size: 0.78rem; font-weight: 800; font-stretch: 82%; text-transform: uppercase; letter-spacing: 0.05em; line-height: 1.15; padding: 0.3rem 0.55rem; border: 2px solid var(--ink); white-space: nowrap; display: inline-flex; color: var(--ink); background: var(--paper-raised); } .ds-v-pres { background: var(--green-tint); } .ds-v-int { background: var(--blue); color: #fff; } .ds-v-reg { background: var(--red); color: #fff; } .ds-v-pot { background: var(--yellow); } .ds-v-none { background: repeating-linear-gradient(135deg, var(--paper-sunk) 0 5px, var(--paper-raised) 5px 10px); color: var(--ink-soft); border-style: dashed; }"
+    },
+    {
+      "name": "Field Label Chip",
+      "kind": "chip",
+      "refersTo": "field-label-chip",
+      "description": "Ink chip naming a field (REQ, intent) beside its value on a yellow-tint strip.",
+      "html": "<div class=\"ds-req\"><span class=\"ds-req-label\">Req</span><span>Add caching to Product API.</span></div>",
+      "css": ".ds-req { display: flex; gap: 0.9rem; align-items: baseline; padding: 0.9rem 1.5rem; background: var(--yellow-tint); border: 3px solid var(--ink); font-family: var(--font-ui); font-weight: 650; } .ds-req-label { font-size: 0.75rem; font-weight: 800; font-stretch: 80%; text-transform: uppercase; letter-spacing: 0.08em; padding: 0.15rem 0.45rem; background: var(--ink); color: var(--yellow); }"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "",
+      "description": "Raised-paper container with 3px rule and hard shadow.",
+      "html": "<div class=\"ds-panel\"><div class=\"ds-panel-title\">Rehearsal complete</div><p>All journeys ran on both builds.</p></div>",
+      "css": ".ds-panel { padding: 1.5rem; background: var(--paper-raised); border: 3px solid var(--ink); border-radius: 0; box-shadow: 6px 6px 0 var(--ink); font-family: var(--font-ui); color: var(--ink); } .ds-panel-title { font-family: var(--font-display); font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 0.5rem; } .ds-panel p { margin: 0; color: var(--ink-soft); }"
+    },
+    {
+      "name": "Overprinted Takes",
+      "kind": "custom",
+      "refersTo": "take-candidate-head",
+      "description": "Signature: baseline and candidate cards overprinted over a halftone field, stamped with the verdict.",
+      "html": "<figure class=\"ds-takes\"><div class=\"ds-take ds-take-a\"><div class=\"ds-take-head\">Baseline <code>main</code></div><pre class=\"ds-payload\">{ \"stock\": <b>1</b> }</pre></div><div class=\"ds-take ds-take-b\"><div class=\"ds-take-head\">Candidate <code>feature</code></div><pre class=\"ds-payload\">{ \"stock\": <b>3</b> }</pre><div class=\"ds-stamp\">Regression</div></div></figure>",
+      "css": ".ds-takes { position: relative; margin: 0; padding: 1rem 2.5rem 1rem 0; isolation: isolate; font-family: var(--font-ui); } .ds-takes::before { content: \"\"; position: absolute; inset: 2.5rem -0.75rem 0 2.5rem; z-index: -1; background-image: radial-gradient(var(--ink) 1.3px, transparent 1.6px); background-size: 9px 9px; opacity: 0.55; } .ds-take { position: relative; width: 86%; padding: 1.1rem 1.25rem 1.25rem; border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); } .ds-take-a { background: var(--blue-tint); } .ds-take-b { z-index: 1; background: var(--pink-tint); margin: -1.25rem 0 0 auto; } .ds-take-head { display: flex; justify-content: space-between; margin: -1.1rem -1.25rem 0.9rem; padding: 0.45rem 1.25rem; border-bottom: 3px solid var(--ink); font-family: var(--font-display); font-size: 1.2rem; font-weight: 800; } .ds-take-a .ds-take-head { background: var(--blue); color: #fff; } .ds-take-b .ds-take-head { background: var(--pink); color: var(--ink); } .ds-take-head code { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 400; } .ds-payload { margin: 0; padding: 0.75rem 0.9rem; font-family: var(--font-mono); background: var(--paper-raised); border: 2px solid var(--ink); } .ds-payload b { background: var(--yellow); padding: 0 0.15em; } .ds-stamp { position: absolute; right: -1.75rem; top: 3.1rem; font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--red); border: 4px solid currentColor; padding: 0.2rem 0.8rem; mix-blend-mode: multiply; transform: rotate(-9deg); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Two-Take Riso Proof",
+    "overview": "Every screen is a print proof pulled on grey paper with black ink and two riso drums. A code change is a rehearsal with two takes: the baseline is printed in riso blue, the candidate in fluoro pink, and the verdict lands on top as a rubber stamp. The paper carries a fixed SVG grain multiplied over everything (opacity 0.32), and halftone dot fields stand in for shadows and texture.\n\nThe form is neo-brutalist and literal: square corners, 2–3px black rules, hard offset shadows that read as a second misregistered print, and buttons that physically press into their shadow. Density is moderate on the landing and tighter in the report screens, where panels are ruled tables and stacked slabs rather than floating cards.",
+    "keyCharacteristics": [
+      "Grey paper, black ink, two process inks with fixed meanings when compared.",
+      "Zero radius everywhere; black rules do the structuring.",
+      "Hard, unblurred offset shadows as the only elevation.",
+      "Verdicts are stamps and stamp-like chips, never soft badges.",
+      "Texture is printed: grain overlay, halftone dots, diagonal hatch for \"absent\"."
+    ],
+    "rules": [
+      {
+        "name": "The Two Takes Rule",
+        "body": "Wherever baseline and candidate sit side by side (take cards, observation pairs, journey splits), baseline is always blue and candidate is always pink. Never swap them, never use a third color for either take.",
+        "section": "colors"
+      },
+      {
+        "name": "The Verdict Ink Rule",
+        "body": "Red means regression and green means preserved/ready. Neither is used decoratively.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Is Data Rule",
+        "body": "JetBrains Mono appears only where the content is machine output (JSON, routes, run IDs, branch names, scores). Interface copy is never mono.",
+        "section": "typography"
+      },
+      {
+        "name": "The Press Rule",
+        "body": "Clickable objects lift to `translate(-2px, -2px)` with a larger shadow on hover and drop to `translate(3px, 3px)` with zero shadow on active, 120ms on the shared ease-out curve.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep blue = baseline and pink = candidate in every side-by-side comparison.",
+      "**Do** use hard offset shadows in black (3/6/10px), or pink on ink-filled objects.",
+      "**Do** use the Press Rule on every clickable slab.",
+      "**Do** mark absence with a dashed border plus the 135° paper hatch.",
+      "**Do** honor `prefers-reduced-motion`: all animation and transitions collapse to near-zero."
+    ],
+    "donts": [
+      "**Don't** round corners; radius is always 0.",
+      "**Don't** blur a shadow or use a soft drop shadow.",
+      "**Don't** use red or green outside verdict and result states.",
+      "**Don't** set interface copy in JetBrains Mono.",
+      "**Don't** put uppercase tracked labels above headings as kickers; labels name fields and states only.",
+      "**Don't** use text glyphs (✓ ✗ ⚠ ←) as icons; draw icons as inline SVG."
+    ]
+  }
+}
