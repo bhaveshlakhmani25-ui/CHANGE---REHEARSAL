@@ -1,70 +1,140 @@
-# CHANGE REHEARSAL
+<div align="center">
 
-View live website - https://ibm-bob-hackathon-1i4m.vercel.app/
+# Change Rehearsal
 
+**Don't just review the diff. Rehearse the behavior.**
 
-Change Rehearsal is a behavioral testing platform designed to validate code changes against intended outcomes. It answers the question: *"What did this code change actually do to the system's behavior?"* rather than just *"What lines of code were changed?"*
+Change Rehearsal runs the same user journeys on your base branch and on your change,<br/>
+then tells you what actually behaves differently — step by step, with evidence.
 
-## 1. The Problem
-Traditional code review relies on static diffs. Reviewers must mentally execute code changes to predict their impact across a complex architecture. This leads to missed regressions, misunderstood requirements, and brittle integrations.
+[**Live demo →**](https://ibm-bob-hackathon-1i4m.vercel.app/) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [Run it locally](#run-it-locally) &nbsp;·&nbsp; [Project status](#project-status)
 
-## 2. What CHANGE REHEARSAL Does
-Change Rehearsal simulates a code change by compiling "journeys" (end-to-end scenarios) and executing them on both a baseline build and a candidate build. It produces a **Behavioral Diff** that highlights exact divergences in API payloads, logs, or UI outputs.
+<br/>
 
-## 3. The Workflow
-1. **Change Submission**: The developer proposes a change (via PR or local candidate branch) and states their requirement/intent.
-2. **Start Rehearsal**: The engine triggers an isolated run.
-3. **Rehearsal Progress**: The developer watches real-time pipeline status (build, test, analyze).
-4. **Behavioral Diff**: A summary report identifies what was preserved, intentionally changed, or broken.
-5. **Journey Replay**: The developer clicks into a specific broken journey to see the step-by-step divergence (Baseline vs Candidate observations).
-6. **Evidence Capsule**: A portable JSON/UI payload is generated as canonical proof of the test execution, which can be downloaded.
-7. **Developer Actions**: The developer can mark divergences as intentional, ignore them, or generate a fix.
+<img src="docs/screenshots/01-landing-fold.jpg" alt="Change Rehearsal landing page: baseline and candidate takes of the same journey step, stamped REGRESSION" width="900" />
 
-## 4. Why Behavioral Rehearsal is Different from Ordinary Diff Review
-An ordinary code diff shows **what** changed (e.g. `const timeout = 5000` to `2000`). Behavioral Rehearsal shows the **impact** of that change (e.g. "The checkout journey now fails at step 3 with a timeout error"). It shifts the review from syntax to semantics.
+</div>
 
-## 5. How to Run It Locally
-```bash
-# 1. Install dependencies at the root, integration, and web layer
-npm install
-cd integration && npm install
-cd ../web && npm install
-cd ..
+---
 
-# 2. Run the full test suite to verify the system
-npm run test
-cd integration && npm run test
-cd ../web && npx vitest run
-cd ..
+## The problem
 
-# 3. Start the UI
-cd web
-npm run dev
+Code review reads **lines**. Reviewers have to run the change in their head to guess what it does to the rest of the system, and that is where regressions slip through.
+
+```diff
+-  cache.ttl = 0
++  cache.ttl = 300
 ```
 
-## 6. The Demo Scenario
-**Scenario**: "Add caching to Product API to improve response time." (The `ShopFlow` journey)
+That diff looks harmless. What it actually does: after an inventory update, the product API keeps serving the old stock count, and checkout sells items that are gone.
 
-**Outcome**:
-- **Baseline**: Inventory reflects the latest stock correctly.
-- **Candidate**: Stale cached inventory is returned.
-- **Behavioral Diff**: Marks this as a `regression`.
-- **Journey Replay**: Step 3 (Read Inventory) highlights a divergence: baseline returns stock=1, candidate returns stock=3.
-- **Evidence Capsule**: Contains exact JSON trace of the cache failure.
-- **Developer Actions**: The user can generate a fix, but it does NOT blindly mutate code - it provides a proposal for review.
+Change Rehearsal is built to surface the second sentence, not the first.
 
-## 7. Architecture
-The repository uses a strict separation of concerns:
-- **Core Engine (`src/`)**: The backend analyzer that runs code and captures observations.
-- **Integration Layer (`integration/`)**: A strict JSON-schema contract boundary. Defines the `ReportContract`, `ErrorContract`, etc.
-- **Web UI (`web/`)**: A React frontend strictly typed against `src/shared/contracts.ts` that renders the rehearsal payloads.
+## How it works
 
-## 8. Bob's Role in the Development Workflow
-Bob (the Agentic AI) served as the primary architect and contributor for this project, working in isolated sessions.
-- **Bhavesh**: Architected the frontend layout and UI components (B01-B07).
-- **Reuben**: Constructed the Core Engine and mock layers (R01-R08).
-- **Tashvi**: Acted as the Integration orchestrator, defining schemas, fixing F-01 vocabulary mismatches, and performing E2E QA tests (T01-T07).
+1. **Say what you meant.** The developer describes the intent of the change in plain words (e.g. *"Add caching to Product API to improve response time"*).
+2. **Rehearse both builds.** The engine compiles the affected user journeys and runs them on the **baseline** (base branch) and the **candidate** (your change).
+3. **Read the behavioral diff.** Every protected behavior gets a verdict and a confidence level.
+4. **Replay the journey.** Step through the run and see exactly where baseline and candidate split.
+5. **Keep the evidence.** Export a JSON *evidence capsule* a reviewer can check without rerunning anything.
+6. **Act on it.** Mark a divergence as intentional, ignore it with a reason, or ask for a fix *proposal* (never an automatic code change).
 
-## 9. Current Limitations
-- **Mock Engine Boundary**: The current `web/src/services/api.ts` uses simulated engine responses for the `ShopFlow` demo. The real LLM comparator endpoints are stubbed.
-- **Read-Only Developer Actions**: Generating a fix currently creates a proposed solution but does not execute the actual filesystem mutations automatically.
+### The five verdicts
+
+| Verdict | Meaning |
+|---|---|
+| **Preserved** | Both builds behave the same. |
+| **Intentional change** | Behavior moved, and the stated intent says it should. |
+| **Regression** | Behavior moved and nothing in the intent explains it. |
+| **Potentially affected** | The change touches this path, but no scenario proved it either way. |
+| **Not exercised** | No scenario reached it — a coverage gap, reported out loud. |
+
+## Screenshots
+
+| Rehearsal progress | Behavioral diff |
+|---|---|
+| <img src="docs/screenshots/02-progress.jpg" alt="Rehearsal progress view with pipeline stages" /> | <img src="docs/screenshots/03-diff.jpg" alt="Behavioral diff with verdict scoreboard and per-behavior table" /> |
+| **Journey replay** | **Evidence capsule** |
+| <img src="docs/screenshots/04-replay.jpg" alt="Journey replay showing step 3 diverging between baseline and candidate" /> | <img src="docs/screenshots/05-capsule.jpg" alt="Evidence capsule with verdict, evidence, reproduction steps and JSON export" /> |
+
+## The demo scenario
+
+The live site runs one scenario end to end: **ShopFlow — "Add caching to Product API to improve response time."**
+
+- **Baseline:** after an inventory write, `GET /products/product-99` returns `stock: 1`.
+- **Candidate:** the new cache was never invalidated on write, so it returns `stock: 3`.
+- **Behavioral diff:** *Update Inventory Stock* → **Regression** (high severity); *Fetch Product Details* → **Intentional change**; *Add Item to Cart* → **Preserved**; *Checkout* → **Potentially affected**; *User Login* → **Not exercised**.
+- **Journey replay:** step 3, *Read Inventory*, is where the takes diverge.
+- **Evidence capsule:** the exact payloads, verdict, reproduction steps and a downloadable JSON.
+
+> Tip: a requirement containing the word `regression`, `build` or `config` makes the mock engine simulate that failure path, so you can see every outcome state.
+
+## Run it locally
+
+Requires **Node.js 20+**.
+
+```bash
+git clone https://github.com/bhaveshlakhmani25-ui/ibm-bob-hackathon.git
+cd ibm-bob-hackathon
+
+# Web UI (React + Vite)
+cd web
+npm install
+npm run dev          # http://localhost:5173
+```
+
+Tests for each layer:
+
+```bash
+# from the repo root
+npm install && npm test                      # engine + CLI unit/integration tests (Vitest)
+cd integration && npm install && npm test    # JSON-schema contract validation + E2E smoke
+cd ../web && npx vitest run                  # UI tests (Vitest + Testing Library)
+```
+
+There is also a CLI that talks to the engine API (default `http://localhost:3001`, override with `--api-url` or `REHEARSAL_API_URL`):
+
+```bash
+npm run dev -- run --repo ./ShopFlow --base main --candidate feature/product-cache \
+  --requirement "Add caching to Product API" --out table   # or json | markdown
+```
+
+## Architecture
+
+```
+src/            Core engine + CLI (TypeScript)
+  engine/         pipeline, types, errors — see ARCHITECTURE.md and API_CONTRACT.md
+  cli/            `change-rehearsal run` with table / json / markdown output
+  shared/         contracts.ts — the single source of truth for payload types
+integration/    JSON-schema contracts (input, report, error, rehearsal result) + fixtures + E2E smoke test
+web/            React 19 + Vite UI, strictly typed against src/shared/contracts.ts
+docs/           PRD, technical architecture, schema & behavior model, demo plan
+bob_sessions/   Exported IBM Bob session screenshots for each contributor's work
+```
+
+The layers only talk through the contracts in `src/shared/contracts.ts` and `integration/schemas/`, so the UI, CLI and engine can be developed and tested independently.
+
+## Project status
+
+Change Rehearsal was built for the **IBM Bob hackathon**. The hackathon is over; the project stays public as a working prototype.
+
+What works today:
+- The full UI flow: submit → progress → behavioral diff → journey replay → evidence capsule → developer actions.
+- The CLI, the engine pipeline modules and their tests, and the integration contracts with schema validation.
+
+Known limitations:
+- **The web app runs on a mock engine.** `web/src/services/api.ts` simulates the engine with the ShopFlow scenario; the live LLM comparator endpoints are stubbed.
+- **Fix generation is a proposal only.** "Generate fix" returns a suggested change and regression test; it never edits files.
+- One root engine test currently fails on `main`; the integration and web suites pass.
+
+Ideas for what's next: wiring the UI to the real engine API, a GitHub PR check that posts the behavioral diff, and running rehearsals against real repositories in an isolated sandbox.
+
+## Built with IBM Bob
+
+The team used **IBM Bob** (agentic AI) as an architect and pair-programmer, in separate sessions per area. Session exports live in [`bob_sessions/`](bob_sessions/).
+
+| Contributor | Area |
+|---|---|
+| **Bhavesh Lakhmani** | Web UI — submission flow, progress, behavioral diff, journey replay, evidence capsule, developer actions |
+| **Reuben Raju** | Core engine — change analyzer, behavior model, scenario generator, executor, comparator, evidence capsule |
+| **Tashvi Adhlakha** | Integration — contract schemas, vocabulary alignment between layers, backend↔frontend wiring, E2E QA |
