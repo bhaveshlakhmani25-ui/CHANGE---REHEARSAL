@@ -131,6 +131,8 @@ export interface BehaviorJourney {
   provenance: BehaviorProvenance;
   /** Rolled-up confidence level for the journey as a whole */
   confidence: ConfidenceLevel;
+  /** Seed fixture this journey runs against. Overrides the generator's built-in registry. */
+  seedDataRef?: string;
 }
 
 // ---------------------------------------------------------------------------

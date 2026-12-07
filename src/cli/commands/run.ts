@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 /**
  * run command — Change Submission Flow (B02)
  *
@@ -23,6 +24,11 @@ import { runDashboard } from "../views/RehearsalDashboard.js";
 import { renderBehavioralDiffTable } from "../views/BehavioralDiffTable.js";
 import { fetchReport } from "../utils/apiClient.js";
 
+
+/** Resolve local paths; pass anything else (e.g. the "ShopFlow" demo alias) to the engine as-is. */
+function repoArg(repo: string): string {
+  return existsSync(repo) ? path.resolve(repo) : repo;
+}
 // ---------------------------------------------------------------------------
 // Option types
 // ---------------------------------------------------------------------------
@@ -80,7 +86,7 @@ export function renderStartScreen(opts: RunOptions): void {
   console.log(header("Change Rehearsal"));
   console.log(divider());
   console.log();
-  console.log(`Repository:  ${chalk.cyan(path.resolve(opts.repo))}`);
+  console.log(`Repository:  ${chalk.cyan(repoArg(opts.repo))}`);
   console.log(`Base:        ${chalk.dim(opts.base)}`);
   console.log(`Candidate:   ${chalk.bold(opts.candidate)}`);
   if (opts.pr) {
@@ -121,7 +127,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
 
   // 3. Build the request — aligned with StartRehearsalRequest contract §4.1
   const request: StartRehearsalRequest = {
-    repo_path: path.resolve(opts.repo),
+    repo_path: repoArg(opts.repo),
     base_ref: opts.base.trim(),
     candidate_ref: opts.candidate.trim(),
     ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),

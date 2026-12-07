@@ -10,6 +10,7 @@ import { SubmissionPage } from "./SubmissionPage";
 import * as api from "../services/api";
 
 vi.mock("../services/api", () => ({
+  isLiveEngine: false,
   startRehearsal: vi.fn(),
   getRehearsalStatus: vi.fn(),
 }));
@@ -79,7 +80,7 @@ describe("SubmissionPage", () => {
     expect(api.startRehearsal).toHaveBeenCalledWith({
       repo_path: "ShopFlow",
       base_ref: "main",
-      candidate_ref: "working_tree",
+      candidate_ref: "feature/product-cache",
       requirement: "Add caching",
     });
   });
