@@ -72,6 +72,15 @@ export class BuildFailedError extends Error {
 const SIDES = ['baseline', 'candidate'] as const;
 const PR_BROKE_STATUSES = new Set<string>(['timed_out', 'error', 'blocked']);
 
+/** Scenarios the base answered (any HTTP status, 4xx included) but the PR did not. */
+export function prBrokenScenarioIds(paired: PairedExecutionResult[]): Set<string> {
+  return new Set(
+    paired
+      .filter((p) => !PR_BROKE_STATUSES.has(p.baseline.status) && PR_BROKE_STATUSES.has(p.candidate.status))
+      .map((p) => p.scenarioId),
+  );
+}
+
 export async function rehearse(
   input: RehearseInput,
   onProgress: (p: RehearseProgress) => void = () => {},
@@ -178,11 +187,7 @@ export async function rehearse(
     report.summary.total_journeys = journeys.length;
 
     // Base ran but the PR didn't: the PR broke the journey (fails CI on its own exit code).
-    const prBroken = new Set(
-      paired
-        .filter((p) => p.baseline.status === 'passed' && PR_BROKE_STATUSES.has(p.candidate.status))
-        .map((p) => p.scenarioId),
-    );
+    const prBroken = prBrokenScenarioIds(paired);
     for (const row of report.behavioral_diff_rows) {
       if (row.scenario_id && prBroken.has(row.scenario_id)) row.pr_broke = true;
     }
