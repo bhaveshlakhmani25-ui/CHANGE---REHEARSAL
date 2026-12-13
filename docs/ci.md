@@ -40,18 +40,26 @@ jobs:
 
       - name: Rehearse base vs PR
         id: rehearse
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
         run: |
           set +e
           npx --prefix "$RUNNER_TEMP/cr" tsx "$RUNNER_TEMP/cr/src/cli/index.ts" run \
             --repo "$GITHUB_WORKSPACE" \
-            --base "$(git merge-base origin/${{ github.base_ref }} HEAD)" \
-            --candidate "${{ github.sha }}" \
-            --local --out markdown > rehearsal.md
-          echo "code=$?" >> "$GITHUB_OUTPUT"
+            --base "$(git merge-base "origin/$BASE_BRANCH" HEAD)" \
+            --candidate "$GITHUB_SHA" \
+            --local --out markdown > rehearsal.md 2> rehearsal.err
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 0, 1 and 4 come with a report; anything else means the engine could not run.
+          if [ "$code" != 0 ] && [ "$code" != 1 ] && [ "$code" != 4 ]; then
+            { echo "## Change Rehearsal: could not run (exit $code)"; echo; echo '```'; tail -n 20 rehearsal.err; echo '```'; } > rehearsal.md
+          fi
           exit 0
 
       - name: Post or update the PR comment
         if: always()
+        continue-on-error: true   # fork PRs get a read-only token; the job result still comes from the last step
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -63,7 +71,9 @@ jobs:
 ```
 
 What it does:
-- **Base ref.** The base is the merge base with the target branch, so the comparison covers only this PR's changes, not unrelated commits on the target branch.
+- **Base and PR refs.** On `pull_request`, the checkout is GitHub's merge commit (the PR merged into the target branch). The base is the target branch's tip, and the candidate is that merge result. The rehearsal therefore shows what merging this PR would change.
+- **When the engine can't run** (exit 2 or 3), the comment says so and shows the last lines of its error output, instead of leaving an older comment in place.
+- **Fork PRs.** The token is read-only, so the comment step can't post. That step is allowed to fail, and the job result still comes from the rehearsal.
 - **Job summary.** The same Markdown also goes to the job summary page, because the CLI appends to `$GITHUB_STEP_SUMMARY` whenever that variable is set.
 - **PR comment.** `--edit-last` keeps one comment per PR and updates it on every push, instead of adding a new one each time.
 - **Job status.** The last step passes the CLI's exit code on as the job status.

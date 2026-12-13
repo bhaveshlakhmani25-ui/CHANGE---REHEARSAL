@@ -197,7 +197,7 @@ What works today:
 - **A local engine API** (`npm run server`) that the CLI and the web UI both use.
 - **CI-ready CLI.** `--local` runs without a server, `--out markdown` writes a PR-comment-ready report with the changed fields (base → PR), and exit codes fail the job on regressions (`1`) or on journeys the PR broke (`4`).
 - **The full UI flow on live data:** submit → progress → behavioral diff → journey replay → evidence capsule → developer actions.
-- Engine tests (626) including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
+- Engine tests (633) including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
 
 Known limitations:
 - **The engine runs on your machine.** Services start as local processes, not in isolated containers, so only rehearse repositories you trust. The public Vercel site still uses the simulated demo.
