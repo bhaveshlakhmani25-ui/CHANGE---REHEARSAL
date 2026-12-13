@@ -150,7 +150,10 @@ function DiffRow({
   if (row.evidence_id) {
     // evidence_id matches a Regression which holds a scenario_id reference
     const regression = report.regressions.find(
-      (r) => r.id === row.evidence_id || r.evidence?.scenario_id === row.evidence_id,
+      (r) =>
+        r.id === row.evidence_id ||
+        r.evidence?.scenario_id === row.evidence_id ||
+        r.journey_id === row.journey_id,
     );
     if (regression) {
       baselineObs = regression.evidence?.baseline_observation;

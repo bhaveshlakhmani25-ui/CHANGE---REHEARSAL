@@ -1,3 +1,4 @@
+import { appendFileSync, existsSync } from "node:fs";
 /**
  * run command — Change Submission Flow (B02)
  *
@@ -15,14 +16,23 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import path from "node:path";
-import type { StartRehearsalRequest } from "../../shared/contracts.js";
+import type { RehearsalReport, StartRehearsalRequest } from "../../shared/contracts.js";
 import { startRehearsal, ApiError } from "../utils/apiClient.js";
-import { EXIT } from "../utils/exitCodes.js";
+import { EXIT, exitCodeForReport } from "../utils/exitCodes.js";
 import { header, divider } from "../utils/formatters.js";
 import { runDashboard } from "../views/RehearsalDashboard.js";
 import { renderBehavioralDiffTable } from "../views/BehavioralDiffTable.js";
 import { fetchReport } from "../utils/apiClient.js";
+import { renderMarkdownReport } from "../views/MarkdownReport.js";
+import { rehearse, BuildFailedError } from "../../engine/rehearse.js";
+import { EngineError } from "../../engine/errors.js";
+import { resolveRepoPath } from "../../engine/demo/shopflow-repo.js";
 
+
+/** Resolve local paths; pass anything else (e.g. the "ShopFlow" demo alias) to the engine as-is. */
+function repoArg(repo: string): string {
+  return existsSync(repo) ? path.resolve(repo) : repo;
+}
 // ---------------------------------------------------------------------------
 // Option types
 // ---------------------------------------------------------------------------
@@ -35,6 +45,8 @@ export interface RunOptions {
   pr?: string;
   out?: "table" | "json" | "markdown";
   apiUrl?: string;
+  /** Run the engine in-process instead of calling the API server (for CI). */
+  local?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -80,7 +92,7 @@ export function renderStartScreen(opts: RunOptions): void {
   console.log(header("Change Rehearsal"));
   console.log(divider());
   console.log();
-  console.log(`Repository:  ${chalk.cyan(path.resolve(opts.repo))}`);
+  console.log(`Repository:  ${chalk.cyan(repoArg(opts.repo))}`);
   console.log(`Base:        ${chalk.dim(opts.base)}`);
   console.log(`Candidate:   ${chalk.bold(opts.candidate)}`);
   if (opts.pr) {
@@ -114,6 +126,8 @@ export async function runCommand(opts: RunOptions): Promise<number> {
     return EXIT.INVALID_CONFIG;
   }
 
+  if (opts.local) return runLocal(opts);
+
   // 2. Start screen
   renderStartScreen(opts);
   console.log(chalk.dim("[ Starting rehearsal... ]"));
@@ -121,7 +135,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
 
   // 3. Build the request — aligned with StartRehearsalRequest contract §4.1
   const request: StartRehearsalRequest = {
-    repo_path: path.resolve(opts.repo),
+    repo_path: repoArg(opts.repo),
     base_ref: opts.base.trim(),
     candidate_ref: opts.candidate.trim(),
     ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),
@@ -163,7 +177,8 @@ export async function runCommand(opts: RunOptions): Promise<number> {
   // 5. Hand off to RehearsalDashboard
   const { exitCode: dashboardExitCode, finalStatus } = await runDashboard(runId, opts.apiUrl);
 
-  if (!finalStatus || finalStatus.status !== "completed") {
+  // "partial" (some journeys not exercised) still has a report whose regressions decide the exit code.
+  if (!finalStatus || (finalStatus.status !== "completed" && (finalStatus.status as string) !== "partial")) {
     return dashboardExitCode;
   }
 
@@ -171,13 +186,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
   try {
     const report = await fetchReport(runId, opts.apiUrl);
 
-    if (opts.out === "json") {
-      console.log(JSON.stringify(report, null, 2));
-    } else {
-      renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
-    }
-
-    return report.summary.regressions > 0 ? EXIT.REGRESSIONS : EXIT.OK;
+    return emitReport(report, opts);
   } catch (err) {
     console.error(
       chalk.red("Failed to fetch report:"),
@@ -185,6 +194,51 @@ export async function runCommand(opts: RunOptions): Promise<number> {
     );
     return EXIT.EXECUTION_FAILURE;
   }
+}
+
+// ---------------------------------------------------------------------------
+// In-process run (--local) and report output
+// ---------------------------------------------------------------------------
+
+/** Run the engine in this process. Progress goes to stderr so stdout carries only the report. */
+async function runLocal(opts: RunOptions): Promise<number> {
+  try {
+    const { report } = await rehearse(
+      {
+        repoPath: await resolveRepoPath(repoArg(opts.repo)),
+        baseRef: opts.base.trim(),
+        candidateRef: opts.candidate.trim(),
+        ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),
+        runId: `CR-LOCAL-${Date.now()}`,
+      },
+      (p) => console.error(chalk.dim(`· ${p.phase}`)),
+    );
+    return emitReport(report, opts);
+  } catch (err) {
+    // Any engine failure is exit 2, never 1 (which CI reads as "regression").
+    const known = err instanceof BuildFailedError || err instanceof EngineError;
+    console.error(chalk.red.bold("Rehearsal failed:"), err instanceof Error ? err.message : String(err));
+    if (!known && err instanceof Error && err.stack) console.error(chalk.dim(err.stack));
+    return EXIT.EXECUTION_FAILURE;
+  }
+}
+
+/** Print the report in the chosen format, mirror it to the GitHub job summary, and pick the exit code. */
+function emitReport(report: RehearsalReport, opts: RunOptions): number {
+  if (opts.out === "json") console.log(JSON.stringify(report, null, 2));
+  else if (opts.out === "markdown") console.log(renderMarkdownReport(report));
+  else renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
+
+  const summaryFile = process.env["GITHUB_STEP_SUMMARY"];
+  if (summaryFile) {
+    try {
+      appendFileSync(summaryFile, renderMarkdownReport(report) + "\n");
+    } catch (err) {
+      console.error(chalk.yellow("Could not write the GitHub job summary:"), err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return exitCodeForReport(report);
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +256,7 @@ export function registerRunCommand(program: Command): void {
     .option("--pr <number>", "GitHub PR number (optional)")
     .option("--out <format>", "Output format: table (default) | json | markdown", "table")
     .option("--api-url <url>", "Override the engine API base URL")
+    .option("--local", "Run the engine in-process (no API server needed; for CI)")
     .action(async (opts: RunOptions) => {
       const exitCode = await runCommand(opts);
       process.exit(exitCode);

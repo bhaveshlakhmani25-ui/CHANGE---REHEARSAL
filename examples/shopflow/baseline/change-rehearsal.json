@@ -1,0 +1,86 @@
+{
+  "service": {
+    "start": "node server.mjs",
+    "healthPath": "/health",
+    "seedPath": "/test/seed"
+  },
+  "seed": {
+    "products": [
+      { "id": "product-99", "name": "Widget", "price": 9.99, "stock": 3 }
+    ]
+  },
+  "journeys": [
+    {
+      "id": "inventory-visibility-after-update",
+      "name": "Update Inventory Stock",
+      "description": "A product read after an inventory write shows the new stock.",
+      "steps": [
+        { "description": "Read product before the update", "method": "GET", "path": "/products/product-99" },
+        { "description": "Set stock to 1", "method": "PUT", "path": "/inventory/product-99", "body": { "stock": 1 } },
+        { "description": "Read product after the update", "method": "GET", "path": "/products/product-99", "expect": "stock is 1" }
+      ]
+    },
+    {
+      "id": "price-update-visible",
+      "name": "Price Change Visible",
+      "description": "A product read after a price change shows the new price.",
+      "steps": [
+        { "description": "Read product before the price change", "method": "GET", "path": "/products/product-99" },
+        { "description": "Change price to 12.50", "method": "PUT", "path": "/products/product-99/price", "body": { "price": 12.5 } },
+        { "description": "Read product after the price change", "method": "GET", "path": "/products/product-99", "expect": "price is 12.5" }
+      ]
+    },
+    {
+      "id": "product-details",
+      "name": "Fetch Product Details",
+      "description": "Product details are returned for a known product.",
+      "steps": [
+        { "description": "Read product details", "method": "GET", "path": "/products/product-99", "expect": "intentional: the caching change may add a Cache-Control header" }
+      ]
+    },
+    {
+      "id": "add-to-cart-and-checkout",
+      "name": "Add Item and Checkout",
+      "description": "A shopper adds an in-stock item to the cart and checks out.",
+      "steps": [
+        { "description": "Add 2 widgets to cart c1", "method": "POST", "path": "/carts/c1/items", "body": { "productId": "product-99", "qty": 2 } },
+        { "description": "Check out cart c1", "method": "POST", "path": "/checkout", "body": { "cartId": "c1" }, "expect": "total is 19.98" }
+      ]
+    },
+    {
+      "id": "user-login",
+      "name": "User Login",
+      "description": "Login is out of scope for ShopFlow's API and has no scenario yet.",
+      "steps": []
+    }
+  ],
+  "protectedBehaviors": [
+    {
+      "id": "pb-inventory-freshness",
+      "description": "Product stock reflects the latest inventory write",
+      "observable": "stock",
+      "expectedOutcome": "stock equals the most recently written value",
+      "confidence": "contract_derived",
+      "severity": "high",
+      "journeys": ["inventory-visibility-after-update"]
+    },
+    {
+      "id": "pb-price-freshness",
+      "description": "Product price reflects the latest price change",
+      "observable": "price",
+      "expectedOutcome": "price equals the most recently written value",
+      "confidence": "inferred",
+      "severity": "medium",
+      "journeys": ["price-update-visible"]
+    },
+    {
+      "id": "pb-checkout-total",
+      "description": "Checkout total equals quantity times current price",
+      "observable": "total",
+      "expectedOutcome": "total must not change for the same cart",
+      "confidence": "test_derived",
+      "severity": "critical",
+      "journeys": ["add-to-cart-and-checkout"]
+    }
+  ]
+}

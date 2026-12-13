@@ -123,7 +123,7 @@ export async function runDashboard(
     }
 
     // "partial" = some scenarios not exercised; treat as completed so the
-    // report is still fetched and rendered (regressions field governs exit code).
+    // report is still fetched by run.ts, and the report decides the exit code.
     if ((status.status as string) === "partial") {
       return { exitCode: EXIT.OK, finalStatus: status };
     }

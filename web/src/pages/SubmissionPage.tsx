@@ -11,11 +11,11 @@
  *  - Preserve all submission context (intent, repo, refs) throughout.
  */
 import { useState } from "react";
-import { startRehearsal } from "../services/api";
+import { isLiveEngine, startRehearsal } from "../services/api";
 import { RehearsalProgressView } from "./RehearsalProgressView";
 import { BehavioralDiffView } from "./BehavioralDiffView";
 
-const REPO_URL = "https://github.com/bhaveshlakhmani25-ui/ibm-bob-hackathon";
+const REPO_URL = "https://github.com/bhaveshlakhmani25-ui/CHANGE---REHEARSAL";
 
 /** Two overprinted squares: baseline (blue) and candidate (pink). */
 const Mark = () => (
@@ -58,7 +58,7 @@ const STEPS = [
 export const SubmissionPage = () => {
   const [intent, setIntent] = useState("");
   const [repo, setRepo] = useState("ShopFlow");
-  const [changeSource, setChangeSource] = useState("working_tree");
+  const [changeSource, setChangeSource] = useState("feature/product-cache");
   const [baseBranch, setBaseBranch] = useState("main");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -134,7 +134,9 @@ export const SubmissionPage = () => {
     return (
       <div className="app-shell">
         <Topbar>
-          <span className="topbar-note">Demo engine · simulated ShopFlow run</span>
+          <span className="topbar-note">
+            {isLiveEngine ? "Live engine · real ShopFlow builds" : "Demo engine · simulated ShopFlow run"}
+          </span>
         </Topbar>
         <main className="app-main">
           {showDiff ? (
@@ -259,8 +261,9 @@ export const SubmissionPage = () => {
           <div className="run-copy">
             <h2 className="section-title">Run a rehearsal</h2>
             <p>
-              This deployment uses a simulated engine with the ShopFlow demo repository.
-              Describe a change and watch it go through the full pipeline.
+              {isLiveEngine
+                ? "Connected to a live engine: both branches of the ShopFlow demo repo are checked out, started and compared for real."
+                : "This deployment uses a simulated engine with the ShopFlow demo repository. Run the engine locally to rehearse real builds."}
             </p>
             <button type="button" className="btn btn-ghost" onClick={fillDemoIntent}>
               Use the demo intent
@@ -307,15 +310,17 @@ export const SubmissionPage = () => {
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="changeSource">Change Source</label>
+                  <label htmlFor="changeSource">Change Source (candidate branch)</label>
                   <select
                     id="changeSource"
                     value={changeSource}
                     onChange={(e) => setChangeSource(e.target.value)}
                   >
-                    <option value="working_tree">Working tree / diff</option>
                     <option value="feature/product-cache">
-                      Current branch (feature/product-cache)
+                      feature/product-cache — adds a product cache
+                    </option>
+                    <option value="refactor/route-helpers">
+                      refactor/route-helpers — no behavior change
                     </option>
                   </select>
                 </div>

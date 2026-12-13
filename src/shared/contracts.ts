@@ -160,6 +160,8 @@ export interface BehavioralDiffRow {
   scenario_id?: string;
   /** Null when verdict is not_exercised or potentially_affected */
   evidence_id?: string;
+  /** Base ran this journey, but the PR timed out / errored / was blocked on it. */
+  pr_broke?: true;
 }
 
 export interface Observation {
@@ -202,6 +204,8 @@ export interface ReportSummary {
   regressions: number;
   not_exercised: number;
   potentially_affected: number;
+  /** Journeys the PR broke (see BehavioralDiffRow.pr_broke); absent when none. */
+  pr_broke?: number;
   verdict: FinalVerdict;
 }
 

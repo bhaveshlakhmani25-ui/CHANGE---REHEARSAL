@@ -10,6 +10,26 @@ import type {
   RerunResponse,
 } from "../../../src/shared/contracts";
 
+// ---------------------------------------------------------------------------
+// Live engine mode: set VITE_REHEARSAL_API_URL (e.g. http://localhost:3001) to
+// talk to the real engine API (`npm run server` at the repo root). Unset, the
+// UI runs the built-in ShopFlow demo below so the public site still works.
+// ---------------------------------------------------------------------------
+
+const LIVE_API = import.meta.env.VITE_REHEARSAL_API_URL as string | undefined;
+
+export const isLiveEngine = Boolean(LIVE_API);
+
+async function live<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${LIVE_API}${path}`, {
+    headers: { "content-type": "application/json" },
+    ...init,
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new Error(body.message ?? `Engine API error ${res.status}`);
+  return body as T;
+}
+
 export interface FixProposal {
   root_issue: string;
   suggested_change: string;
@@ -85,6 +105,7 @@ const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const startRehearsal = async (
   req: StartRehearsalRequest,
 ): Promise<StartRehearsalResponse> => {
+  if (LIVE_API) return live("/api/rehearsals", { method: "POST", body: JSON.stringify(req) });
   await delay(1200); // MOCK: simulate network + initial validation latency
 
   if (!req.requirement || req.requirement.trim() === "") {
@@ -169,6 +190,7 @@ export const startRehearsal = async (
 export const getRehearsalStatus = async (
   runId: string,
 ): Promise<RehearsalStatusResponse> => {
+  if (LIVE_API) return live(`/api/rehearsals/${runId}/status`);
   await delay(400); // MOCK: simulate network round-trip
 
   if (runId !== mockRunId || !mockRun) {
@@ -216,6 +238,7 @@ export const getRehearsalStatus = async (
 export const getRehearsalReport = async (
   runId: string,
 ): Promise<RehearsalReport> => {
+  if (LIVE_API) return live(`/api/rehearsals/${runId}/report`);
   await delay(600); // MOCK: simulate network round-trip
 
   if (runId !== mockRunId || !mockRun) {
@@ -452,6 +475,7 @@ export const getJourneyReplay = async (
   runId: string,
   journeyId: string,
 ): Promise<JourneyReplayDetail> => {
+  if (LIVE_API) return live(`/api/rehearsals/${runId}/journey-replay/${encodeURIComponent(journeyId)}`);
   await delay(500); // MOCK: simulate network round-trip
 
   if (runId !== mockRunId || !mockRun) {
@@ -677,6 +701,7 @@ export const getJourneyReplay = async (
 export const getEvidenceCapsule = async (
   runId: string,
 ): Promise<EvidenceCapsule> => {
+  if (LIVE_API) return live(`/api/rehearsals/${runId}/capsule`);
   await delay(500); // MOCK: simulate network round-trip
 
   if (runId !== mockRunId || !mockRun) {
@@ -983,6 +1008,7 @@ export const rerunRehearsal = async (
   runId: string,
   req: RerunRequest
 ): Promise<RerunResponse> => {
+  if (LIVE_API) return live(`/api/rehearsals/${runId}/rerun`, { method: "POST", body: JSON.stringify(req) });
   await delay(600);
 
   const new_run_id = `CR-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
