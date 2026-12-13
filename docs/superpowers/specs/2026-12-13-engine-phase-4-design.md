@@ -104,7 +104,7 @@ Two more add value once those three are solved:
 **Exit codes.** The exit code is computed from the report, so it works the same in `--local` and server mode.
 - `REGRESSIONS` if any regression exists.
 - `EXECUTION_FAILURE` for build failures and engine errors.
-- A journey inconclusive only on the PR side (base ran, PR timed out or errored): see "Questions for you" #1.
+- A journey inconclusive only on the PR side (base ran, PR timed out or errored): see "Decisions" #1.
 - Correction: the dashboard's `partial` branch is dead code. No `partial` status exists in `RunStatus` or the server. The builder deletes it.
 
 **`--out markdown`.** A new renderer (`src/cli/views/MarkdownReport.ts`) prints a Markdown report:
