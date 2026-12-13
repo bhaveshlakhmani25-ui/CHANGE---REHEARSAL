@@ -305,6 +305,9 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+// Strictly increasing, so two runs started in the same millisecond still get distinct ids.
+let lastRunNo = 0;
+
 const server = http.createServer(async (req, res) => {
   const url = req.url ?? "/";
   const method = req.method ?? "GET";
@@ -319,7 +322,8 @@ const server = http.createServer(async (req, res) => {
       return respond(res, 400, { error: "Invalid JSON body", error_code: "INVALID_INPUT_CONTRACT" });
     }
 
-    const run_id = `mock-run-${Date.now()}`;
+    lastRunNo = Math.max(Date.now(), lastRunNo + 1);
+    const run_id = `mock-run-${lastRunNo}`;
     const started_at = new Date().toISOString();
     runs.set(run_id, { run_id, started_at, request: parsed });
 
