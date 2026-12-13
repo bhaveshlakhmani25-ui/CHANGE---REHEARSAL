@@ -18,7 +18,7 @@ import type { Command } from "commander";
 import path from "node:path";
 import type { StartRehearsalRequest } from "../../shared/contracts.js";
 import { startRehearsal, ApiError } from "../utils/apiClient.js";
-import { EXIT } from "../utils/exitCodes.js";
+import { EXIT, exitCodeForReport } from "../utils/exitCodes.js";
 import { header, divider } from "../utils/formatters.js";
 import { runDashboard } from "../views/RehearsalDashboard.js";
 import { renderBehavioralDiffTable } from "../views/BehavioralDiffTable.js";
@@ -183,7 +183,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
       renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
     }
 
-    return report.summary.regressions > 0 ? EXIT.REGRESSIONS : EXIT.OK;
+    return exitCodeForReport(report);
   } catch (err) {
     console.error(
       chalk.red("Failed to fetch report:"),
