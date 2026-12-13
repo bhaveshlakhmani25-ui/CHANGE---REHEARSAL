@@ -60,4 +60,10 @@ describe('run --local', () => {
     expect(await run('refactor/route-helpers', 'table')).toBe(EXIT.OK);
     expect(existsSync(summaryFile)).toBe(false);
   });
+
+  it('still exits with the report code when the job summary cannot be written', async () => {
+    process.env.GITHUB_STEP_SUMMARY = tmpdir(); // a directory: appendFileSync throws
+    expect(await run('feature/product-cache')).toBe(EXIT.REGRESSIONS);
+    expect(err.join('\n')).toContain('job summary');
+  });
 });

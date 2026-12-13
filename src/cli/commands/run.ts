@@ -215,11 +215,11 @@ async function runLocal(opts: RunOptions): Promise<number> {
     );
     return emitReport(report, opts);
   } catch (err) {
-    if (err instanceof BuildFailedError || err instanceof EngineError) {
-      console.error(chalk.red.bold("Rehearsal failed:"), err.message);
-      return EXIT.EXECUTION_FAILURE;
-    }
-    throw err;
+    // Any engine failure is exit 2, never 1 (which CI reads as "regression").
+    const known = err instanceof BuildFailedError || err instanceof EngineError;
+    console.error(chalk.red.bold("Rehearsal failed:"), err instanceof Error ? err.message : String(err));
+    if (!known && err instanceof Error && err.stack) console.error(chalk.dim(err.stack));
+    return EXIT.EXECUTION_FAILURE;
   }
 }
 
@@ -230,7 +230,13 @@ function emitReport(report: RehearsalReport, opts: RunOptions): number {
   else renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
 
   const summaryFile = process.env["GITHUB_STEP_SUMMARY"];
-  if (summaryFile) appendFileSync(summaryFile, renderMarkdownReport(report) + "\n");
+  if (summaryFile) {
+    try {
+      appendFileSync(summaryFile, renderMarkdownReport(report) + "\n");
+    } catch (err) {
+      console.error(chalk.yellow("Could not write the GitHub job summary:"), err instanceof Error ? err.message : String(err));
+    }
+  }
 
   return exitCodeForReport(report);
 }
