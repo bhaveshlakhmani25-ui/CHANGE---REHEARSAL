@@ -169,7 +169,8 @@ export async function runCommand(opts: RunOptions): Promise<number> {
   // 5. Hand off to RehearsalDashboard
   const { exitCode: dashboardExitCode, finalStatus } = await runDashboard(runId, opts.apiUrl);
 
-  if (!finalStatus || finalStatus.status !== "completed") {
+  // "partial" (some journeys not exercised) still has a report whose regressions decide the exit code.
+  if (!finalStatus || (finalStatus.status !== "completed" && (finalStatus.status as string) !== "partial")) {
     return dashboardExitCode;
   }
 

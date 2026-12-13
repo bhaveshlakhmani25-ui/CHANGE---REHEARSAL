@@ -331,4 +331,30 @@ describe("E2E smoke: run_id propagation and partial-status terminal handling", (
     expect(exitCode).toBe(0); // EXIT.OK — partial is terminal, report should be fetched
     expect(finalStatus.status).toBe("partial" as any);
   });
+
+  it("a partial run still fetches the report, so its regressions fail the command", async () => {
+    const send = (res: http.ServerResponse, status: number, payload: unknown) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(payload));
+    };
+    const srv = http.createServer((req, res) => {
+      if (req.method === "POST") return send(res, 202, { run_id: "partial-run-2", status: "queued" });
+      if (req.url?.endsWith("/status"))
+        return send(res, 200, { run_id: "partial-run-2", status: "partial", phase: "comparing", started_at: new Date().toISOString() });
+      return send(res, 200, { ...SHOPFLOW_REPORT, rehearsal_run_id: "partial-run-2" });
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const { runCommand } = await import("../../cli/commands/run.js");
+    const { EXIT } = await import("../../cli/utils/exitCodes.js");
+    const log = console.log;
+    console.log = () => {};
+    try {
+      const code = await runCommand({ repo: "ShopFlow", base: "main", candidate: "feature/product-cache", apiUrl: url, out: "json" });
+      expect(code).toBe(EXIT.REGRESSIONS);
+    } finally {
+      console.log = log;
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
 });
