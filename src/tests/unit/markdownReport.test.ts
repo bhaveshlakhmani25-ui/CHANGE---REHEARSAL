@@ -66,4 +66,18 @@ describe('renderMarkdownReport', () => {
     expect(md).toContain('a\\|b&lt;img');
     expect(md).not.toContain('<img');
   });
+
+  it('shows each changed field with its base and PR value', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.regressions[0].evidence.baseline_observation.raw_output =
+          '{"status":200,"headers":{"content-type":"application/json"},"body":{"id":"p-99","name":"Widget","stock":3}}';
+        r.regressions[0].evidence.candidate_observation.raw_output =
+          '{"status":200,"headers":{"cache-control":"max-age=60","content-type":"application/json"},"body":{"id":"p-99","name":"Widget","stock":1}}';
+      }),
+    );
+    expect(md).toContain('| body.stock | 3 | 1 |');
+    expect(md).toContain('| headers.cache-control | (absent) | max-age=60 |');
+    expect(md).not.toContain('body.name');
+  });
 });

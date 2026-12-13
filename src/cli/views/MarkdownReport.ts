@@ -2,9 +2,11 @@
  * Markdown report for PR comments and GitHub job summaries.
  * Pure: report in, Markdown string out. Most urgent sections first; empty sections are omitted.
  */
-import type { BehavioralDiffRow, FinalVerdict, RehearsalReport } from "../../shared/contracts.js";
+import type { BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
 
 const MAX_CELL = 120;
+const MAX_FIELDS = 8;
+const ABSENT = "(absent)";
 
 const VERDICT_LABEL: Record<FinalVerdict, string> = {
   ready_to_merge: "Ready to merge",
@@ -22,6 +24,46 @@ export function mdCell(value: string): string {
     .replace(/\|/g, "\\|")
     .replace(/`/g, "\\`");
   return flat.length > MAX_CELL ? flat.slice(0, MAX_CELL) + "…" : flat;
+}
+
+/** Flatten a JSON value into dotted leaf paths (body.items.0.price → "9.99"). */
+function leaves(value: unknown, prefix = "", out = new Map<string, string>()): Map<string, string> {
+  if (value !== null && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) leaves(v, prefix ? `${prefix}.${k}` : k, out);
+  } else {
+    out.set(prefix, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  return out;
+}
+
+function parse(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** The fields that differ between the base and PR observation, as [path, base, pr]. */
+function changedFields(g: Regression): [string, string, string][] {
+  const base = leaves(parse(g.evidence.baseline_observation.raw_output), "");
+  const pr = leaves(parse(g.evidence.candidate_observation.raw_output), "");
+  const paths = [...new Set([...base.keys(), ...pr.keys()])].sort();
+  return paths
+    .filter((p) => base.get(p) !== pr.get(p))
+    .map((p) => [p || "(response)", base.get(p) ?? ABSENT, pr.get(p) ?? ABSENT]);
+}
+
+function regressionRows(g: Regression): string[] {
+  const fields = changedFields(g);
+  const shown = fields.slice(0, MAX_FIELDS).map(
+    ([field, base, pr]) =>
+      `| ${mdCell(g.journey_name)} | ${mdCell(g.protected_behavior_description)} | ${mdCell(field)} | ${mdCell(base)} | ${mdCell(pr)} |`,
+  );
+  if (fields.length > MAX_FIELDS) {
+    shown.push(`| ${mdCell(g.journey_name)} | | …and ${fields.length - MAX_FIELDS} more fields | | |`);
+  }
+  return shown;
 }
 
 const bullets = (rows: BehavioralDiffRow[]) => rows.map((r) => `- ${mdCell(r.journey_name)}`);
@@ -55,13 +97,9 @@ export function renderMarkdownReport(report: RehearsalReport): string {
     "Regressions",
     report.regressions.length
       ? [
-          "| Journey | Protected behavior | Base | PR |",
-          "| --- | --- | --- | --- |",
-          ...report.regressions.map(
-            (g) =>
-              `| ${mdCell(g.journey_name)} | ${mdCell(g.protected_behavior_description)} | ` +
-              `${mdCell(g.evidence.baseline_observation.raw_output)} | ${mdCell(g.evidence.candidate_observation.raw_output)} |`,
-          ),
+          "| Journey | Protected behavior | Field | Base | PR |",
+          "| --- | --- | --- | --- | --- |",
+          ...report.regressions.flatMap(regressionRows),
         ]
       : [],
   );
