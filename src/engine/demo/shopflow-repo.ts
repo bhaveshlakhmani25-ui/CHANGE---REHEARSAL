@@ -3,6 +3,7 @@
  *   main                    — baseline
  *   feature/product-cache   — adds a product cache that is never invalidated (regression)
  *   refactor/route-helpers  — behavior-preserving refactor (control case)
+ *   bug/checkout-crash      — checkout drops the connection (a PR that breaks a journey)
  */
 
 import { execFile } from 'node:child_process';
@@ -21,6 +22,7 @@ export const SHOPFLOW_BRANCHES = {
   base: 'main',
   regression: 'feature/product-cache',
   refactor: 'refactor/route-helpers',
+  broken: 'bug/checkout-crash',
 } as const;
 
 export async function buildShopFlowRepo(dir?: string): Promise<string> {
@@ -40,6 +42,7 @@ export async function buildShopFlowRepo(dir?: string): Promise<string> {
   for (const [branch, variant, message] of [
     [SHOPFLOW_BRANCHES.regression, 'product-cache', 'Add caching to Product API to improve response time'],
     [SHOPFLOW_BRANCHES.refactor, 'safe-refactor', 'Refactor route helpers (no behavior change)'],
+    [SHOPFLOW_BRANCHES.broken, 'checkout-crash', 'Rework checkout'],
   ] as const) {
     await git('checkout', '-q', '-b', branch, SHOPFLOW_BRANCHES.base);
     await put(variant, 'server.mjs');

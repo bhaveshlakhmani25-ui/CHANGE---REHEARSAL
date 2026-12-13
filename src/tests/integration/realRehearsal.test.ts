@@ -36,6 +36,7 @@ describe('real ShopFlow rehearsal', () => {
 
     const { summary } = outcome.report;
     expect(summary).toMatchObject({ total_journeys: 5, regressions: 1, not_exercised: 1, verdict: 'review_required' });
+    expect(summary.pr_broke ?? 0).toBe(0);
     expect(outcome.report.change.affected_files).toEqual(['server.mjs']);
 
     // The evidence is the real stale read: baseline sees stock 1, candidate still 3.
@@ -80,4 +81,20 @@ describe('real ShopFlow rehearsal', () => {
       rehearse({ repoPath: repo, baseRef: 'main', candidateRef: 'no-such-branch', runId: 'CR-TEST-MISSING' }),
     ).rejects.toThrow();
   }, 30_000);
+
+  it('marks a journey the PR broke, and only that one', async () => {
+    const o = await rehearse({
+      repoPath: repo,
+      baseRef: SHOPFLOW_BRANCHES.base,
+      candidateRef: SHOPFLOW_BRANCHES.broken,
+      runId: 'CR-TEST-BROKE',
+    });
+    const row = (id: string) => o.report.behavioral_diff_rows.find((r) => r.journey_id === id)!;
+    expect(row('add-to-cart-and-checkout').pr_broke).toBe(true);
+    expect(row('user-login').verdict).toBe('not_exercised');
+    expect(row('user-login').pr_broke).toBeUndefined();
+    expect(row('product-details').pr_broke).toBeUndefined();
+    expect(o.report.summary.pr_broke).toBe(1);
+    expect(o.report.summary.regressions).toBe(0);
+  });
 });
