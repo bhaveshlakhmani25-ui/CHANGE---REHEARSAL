@@ -59,13 +59,14 @@ Change Rehearsal is built to surface the second sentence, not the first.
 
 ## The demo scenario
 
-**ShopFlow** is a small product / inventory / cart API that lives in [`examples/shopflow/`](examples/shopflow/). The engine builds it into a real git repo with three branches:
+**ShopFlow** is a small product / inventory / cart API that lives in [`examples/shopflow/`](examples/shopflow/). The engine builds it into a real git repo with four branches:
 
 | Branch | What it changes |
 |---|---|
 | `main` | Baseline |
 | `feature/product-cache` | *"Add caching to Product API to improve response time."* Product reads are cached and a `Cache-Control` header is added, but inventory and price writes never invalidate the cache. |
 | `refactor/route-helpers` | A behavior-preserving refactor (the control case). |
+| `bug/checkout-crash` | Checkout drops the connection instead of answering, so the PR breaks a journey. |
 
 Rehearsing `main` → `feature/product-cache` on the real engine gives one of each verdict:
 
@@ -75,7 +76,7 @@ Rehearsing `main` → `feature/product-cache` on the real engine gives one of ea
 - **Add Item and Checkout → Preserved.**
 - **User Login → Not exercised.** No scenario covers it, and the report says so.
 
-Rehearsing `main` → `refactor/route-helpers` comes back clean: 4 preserved, 0 regressions.
+Rehearsing `main` → `refactor/route-helpers` comes back clean: 4 preserved, 0 regressions. Rehearsing `main` → `bug/checkout-crash` reports **Add Item and Checkout** as broken by the PR.
 
 ## Run it locally
 
@@ -110,6 +111,18 @@ npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache
 ```
 
 `--repo ShopFlow` uses the bundled demo repo; pass a path to rehearse your own repository instead.
+
+**2c. Or skip the server entirely** (this is what CI uses):
+
+```bash
+npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local --out markdown
+```
+
+`--local` runs the engine inside the CLI process. Progress goes to stderr and the report to stdout, so `> rehearsal.md` captures just the report. The exit code says what happened: `1` regression, `4` a journey the PR broke, `2` the engine couldn't run, `0` clean.
+
+### Use it in CI
+
+[docs/ci.md](docs/ci.md) has a GitHub Actions workflow. It rehearses every pull request against its merge base, posts the Markdown report as a single PR comment that is updated on each push, writes it to the job summary, and fails the job on a regression or a broken journey.
 
 **Tests:**
 
@@ -182,8 +195,9 @@ Change Rehearsal was built for the **IBM Bob hackathon**. The hackathon is over;
 What works today:
 - **A real end-to-end rehearsal.** The engine checks out both refs as git worktrees, starts both builds, runs the declared journeys against each over HTTP, compares the responses and produces the report, journey replays and evidence capsules.
 - **A local engine API** (`npm run server`) that the CLI and the web UI both use.
+- **CI-ready CLI.** `--local` runs without a server, `--out markdown` writes a PR-comment-ready report with the changed fields (base → PR), and exit codes fail the job on regressions (`1`) or on journeys the PR broke (`4`).
 - **The full UI flow on live data:** submit → progress → behavioral diff → journey replay → evidence capsule → developer actions.
-- Engine tests (604) including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
+- Engine tests (626) including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
 
 Known limitations:
 - **The engine runs on your machine.** Services start as local processes, not in isolated containers, so only rehearse repositories you trust. The public Vercel site still uses the simulated demo.
@@ -193,7 +207,7 @@ Known limitations:
 
 What's next:
 1. Hosted runs in a sandboxed microVM, so the website can rehearse a GitHub repo.
-2. A GitHub Action that posts the behavioral diff on pull requests.
+2. A packaged GitHub Action and an npm release (today the [CI workflow](docs/ci.md) runs the CLI from a clone of this repo).
 3. Diffy-style noise detection, static and coverage-based impact analysis, and an LLM intent judge that is measured on labelled diffs before it is trusted.
 
 ## Built with IBM Bob
