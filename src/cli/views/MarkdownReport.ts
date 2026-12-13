@@ -21,6 +21,7 @@ export function mdCell(value: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/[\r\n\t]+/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/`/g, "\\`");
   return flat.length > MAX_CELL ? flat.slice(0, MAX_CELL) + "…" : flat;
@@ -80,11 +81,14 @@ export function renderMarkdownReport(report: RehearsalReport): string {
     ...(broken.length ? [`${broken.length} broken by PR`] : []),
     `${s.intentional_changes} intended`,
     `${s.potentially_affected} potentially affected`,
-    `${s.not_exercised} not exercised`,
+    // A broken row keeps verdict not_exercised in the engine; count it only as broken.
+    `${s.not_exercised - broken.filter((r) => r.verdict === "not_exercised").length} not exercised`,
     `${s.preserved} preserved`,
   ].join(" · ");
 
-  const out = [`## Change Rehearsal: ${VERDICT_LABEL[s.verdict]}`, "", counts];
+  // The engine labels a PR-side crash build_failed; say what actually happened.
+  const headline = broken.length ? "Broken by this PR" : VERDICT_LABEL[s.verdict];
+  const out = [`## Change Rehearsal: ${headline}`, "", counts];
   const section = (title: string, lines: string[]) => {
     if (lines.length) out.push("", `### ${title}`, "", ...lines);
   };

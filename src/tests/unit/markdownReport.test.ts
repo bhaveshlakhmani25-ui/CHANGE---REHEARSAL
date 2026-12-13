@@ -11,6 +11,7 @@ const report = (patch: (r: RehearsalReport) => void = () => {}) => {
 
 describe('mdCell', () => {
   it('escapes table pipes', () => expect(mdCell('a|b')).toBe('a\\|b'));
+  it('escapes a backslash before a pipe', () => expect(mdCell('x\\|y')).toBe('x\\\\\\|y'));
   it('never emits raw HTML', () => expect(mdCell('<script>x</script>')).not.toContain('<'));
   it('flattens newlines', () => expect(mdCell('l1\nl2')).toBe('l1 l2'));
   it('caps long values', () => {
@@ -79,5 +80,17 @@ describe('renderMarkdownReport', () => {
     expect(md).toContain('| body.stock | 3 | 1 |');
     expect(md).toContain('| headers.cache-control | (absent) | max-age=60 |');
     expect(md).not.toContain('body.name');
+  });
+
+  it('counts a broken journey once and headlines it', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.behavioral_diff_rows[3].pr_broke = true; // verdict not_exercised
+        r.summary.pr_broke = 1;
+        r.summary.verdict = 'build_failed';
+      }),
+    );
+    expect(md.split('\n')[0]).toBe('## Change Rehearsal: Broken by this PR');
+    expect(md).toContain('0 not exercised');
   });
 });
