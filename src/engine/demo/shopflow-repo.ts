@@ -51,3 +51,15 @@ export async function buildShopFlowRepo(dir?: string): Promise<string> {
   await git('checkout', '-q', SHOPFLOW_BRANCHES.base);
   return repo;
 }
+
+const DEMO_ALIASES = new Set(['shopflow', 'demo:shopflow']);
+let demoRepo: Promise<string> | null = null;
+
+/** "ShopFlow" / "demo:shopflow" build the demo repo once per process; any other value is a path, returned as-is. */
+export function resolveRepoPath(repoPath: string): Promise<string> {
+  if (DEMO_ALIASES.has(repoPath.trim().toLowerCase())) {
+    demoRepo ??= buildShopFlowRepo();
+    return demoRepo;
+  }
+  return Promise.resolve(repoPath);
+}

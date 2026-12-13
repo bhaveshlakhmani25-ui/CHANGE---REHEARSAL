@@ -20,7 +20,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { rehearse, BuildFailedError, type RehearseOutcome } from '../engine/rehearse.js';
-import { buildShopFlowRepo } from '../engine/demo/shopflow-repo.js';
+import { resolveRepoPath } from '../engine/demo/shopflow-repo.js';
 import { EngineError } from '../engine/errors.js';
 import type {
   RehearsalStatusResponse,
@@ -37,10 +37,6 @@ interface Run {
 }
 
 const runs = new Map<string, Run>();
-let demoRepo: Promise<string> | null = null;
-
-const DEMO_ALIASES = new Set(['shopflow', 'demo:shopflow']);
-
 class HttpError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) {
     super(message);
@@ -49,14 +45,6 @@ class HttpError extends Error {
 
 function newRunId(): string {
   return `CR-${randomBytes(4).toString('hex').toUpperCase()}`;
-}
-
-function resolveRepo(repoPath: string): Promise<string> {
-  if (DEMO_ALIASES.has(repoPath.trim().toLowerCase())) {
-    demoRepo ??= buildShopFlowRepo();
-    return demoRepo;
-  }
-  return Promise.resolve(repoPath);
 }
 
 /** Validate a client request at the trust boundary. */
@@ -99,7 +87,7 @@ export function startRun(request: StartRehearsalRequest): StartRehearsalResponse
 
   void (async () => {
     try {
-      const repoPath = await resolveRepo(request.repo_path);
+      const repoPath = await resolveRepoPath(request.repo_path);
       run.outcome = await rehearse(
         {
           repoPath,
