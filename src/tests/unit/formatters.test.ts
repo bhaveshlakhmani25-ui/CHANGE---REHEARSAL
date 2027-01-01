@@ -133,12 +133,12 @@ describe("renderBehavioralDiffTable", () => {
       renderBehavioralDiffTable(
         [{
           journey_id: "j", journey_name: "Stock", verdict: "intentional_change", is_expected_change: true,
-          declarations: [{ path: "body.stock", change: "any", reason: "fine\u001b[2J" }], overrides_protected_behavior: "pb-1",
+          declarations: [{ path: "body.stock", change: "any", reason: "fine\u001b[2J" }], overrides_protected_behavior: "pb-1", overrides_protected_behaviors: ["pb-1", "pb-2"],
         }],
         { total_journeys: 1, total_scenarios: 1, preserved: 0, intentional_changes: 1, regressions: 0, not_exercised: 0, potentially_affected: 0, verdict: "ready_to_merge" },
       );
       const text = log.mock.calls.flat().join("\n");
-      expect(text).toContain("overrides protected behavior pb-1");
+      expect(text).toContain("overrides protected behavior pb-1, pb-2");
       expect(text).toContain('"body.stock" any: "fine\\u001b[2J"');
       expect(text).not.toContain("\u001b[2J");
     } finally {

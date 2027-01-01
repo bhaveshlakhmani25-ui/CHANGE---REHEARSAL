@@ -139,7 +139,8 @@ describe('real ShopFlow rehearsal', () => {
     const { report } = await rehearseDeclaring(JSON.stringify(everything));
     expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
     expect(report.behavioral_diff_rows.find((r) => r.journey_id === 'inventory-visibility-after-update')).toMatchObject({
-      verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness', declarations: everything,
+      verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness',
+      overrides_protected_behaviors: ['pb-inventory-freshness'], declarations: everything,
     });
   }, 60_000);
 

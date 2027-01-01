@@ -2,6 +2,7 @@
  * Markdown report for PR comments and GitHub job summaries.
  * Pure: report in, Markdown string out. Most urgent sections first; empty sections are omitted.
  */
+import { overriddenBehaviors } from "../utils/formatters.js";
 import type { BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
 
 const MAX_CELL = 120;
@@ -78,13 +79,13 @@ function regressionRows(g: Regression): string[] {
   return shown;
 }
 
-/** One bullet per journey, with the declarations that matched it quoted below. */
-const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => r.note) =>
+/** One bullet per journey, with the declarations that matched it quoted below. `textOf` returns escaped text. */
+const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => (r.note ? mdCell(r.note) : "")) =>
   rows.flatMap((r) => {
     const text = textOf(r);
     const declared = r.declarations ?? [];
     return [
-      `- ${mdCell(r.journey_name)}${text ? `: ${mdCell(text)}` : ""}`,
+      `- ${mdCell(r.journey_name)}${text ? `: ${text}` : ""}`,
       ...declared.slice(0, MAX_FIELDS).map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
       ...(declared.length > MAX_FIELDS ? [`  - …and ${declared.length - MAX_FIELDS} more declared`] : []),
     ];
@@ -220,7 +221,7 @@ export function renderMarkdownReport(report: RehearsalReport): string {
   // Listed by override, not verdict: a journey with other open differences overrides the behavior just the same.
   section(
     "Intended, overriding protected behavior",
-    bullets(overriding, (r) => `intended: overrides protected behavior ${r.overrides_protected_behavior}`),
+    bullets(overriding, (r) => `intended: overrides protected behavior ${overriddenBehaviors(r).map(mdCell).join(", ")}`),
   );
   section("Potentially affected", bullets(byVerdict("potentially_affected")));
   section("Intended changes", bullets(byVerdict("intentional_change").filter((r) => !overriding.includes(r))));

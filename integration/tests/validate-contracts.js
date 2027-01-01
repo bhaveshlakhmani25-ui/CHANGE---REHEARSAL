@@ -316,7 +316,8 @@ const validReport = {
       is_regression: false,
       note: "protected field is unstable on base",
       declarations: [{ journey: "jrn-002", path: "body.price", change: "changed", reason: "new price list" }],
-      overrides_protected_behavior: "pb-001"
+      overrides_protected_behavior: "pb-001",
+      overrides_protected_behaviors: ["pb-001", "pb-002"]
     }
   ],
   suppressed_noise: [

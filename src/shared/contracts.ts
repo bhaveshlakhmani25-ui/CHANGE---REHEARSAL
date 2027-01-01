@@ -178,8 +178,10 @@ export interface BehavioralDiffRow {
   note?: string;
   /** Declared expected changes that cover a difference in this row, whatever its verdict. */
   declarations?: ExpectedChange[];
-  /** ID of the protected behavior those declarations override. */
+  /** ID of the strongest protected behavior those declarations override. */
   overrides_protected_behavior?: string;
+  /** IDs of every protected behavior those declarations override, strongest first. */
+  overrides_protected_behaviors?: string[];
 }
 
 export interface Observation {

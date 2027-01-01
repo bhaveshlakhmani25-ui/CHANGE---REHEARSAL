@@ -281,6 +281,7 @@ export async function rehearse(
       if (diff?.note) row.note = diff.note;
       if (diff?.declarations) row.declarations = diff.declarations;
       if (diff?.overridesProtectedBehavior) row.overrides_protected_behavior = diff.overridesProtectedBehavior;
+      if (diff?.overridesProtectedBehaviors) row.overrides_protected_behaviors = diff.overridesProtectedBehaviors;
     }
     const overrides = report.behavioral_diff_rows.filter((r) => r.overrides_protected_behavior).length;
     if (overrides > 0) report.summary.declared_overrides = overrides;

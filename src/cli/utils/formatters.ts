@@ -3,11 +3,16 @@
  * Wraps chalk so that tests can swap to a no-color mode easily.
  */
 import chalk from "chalk";
-import type { Verdict, ConfidenceLevel, RunStatus, RehearsalPhase } from "../../shared/contracts.js";
+import type { BehavioralDiffRow, Verdict, ConfidenceLevel, RunStatus, RehearsalPhase } from "../../shared/contracts.js";
 
 // ---------------------------------------------------------------------------
 // Verdict symbols and colors
 // ---------------------------------------------------------------------------
+
+/** Every protected behavior a row's declarations override. */
+export function overriddenBehaviors(row: BehavioralDiffRow): string[] {
+  return row.overrides_protected_behaviors ?? (row.overrides_protected_behavior ? [row.overrides_protected_behavior] : []);
+}
 
 export function verdictSymbol(verdict: Verdict): string {
   switch (verdict) {

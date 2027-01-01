@@ -7,7 +7,7 @@
 import chalk from "chalk";
 import Table from "cli-table3";
 import type { BehavioralDiffRow, ReportSummary } from "../../shared/contracts.js";
-import { verdictSymbol, verdictLabel, confidenceLabel, header, divider } from "../utils/formatters.js";
+import { verdictSymbol, verdictLabel, confidenceLabel, overriddenBehaviors, header, divider } from "../utils/formatters.js";
 
 export function renderBehavioralDiffTable(
   rows: BehavioralDiffRow[],
@@ -60,7 +60,7 @@ export function renderBehavioralDiffTable(
 
   console.log(table.toString());
   for (const row of rows.filter((r) => r.declarations)) {
-    const override = row.overrides_protected_behavior;
+    const override = overriddenBehaviors(row).join(", ");
     console.log(`  ${row.journey_name}${override ? chalk.yellow(`: intended: overrides protected behavior ${override}`) : ""}`);
     // Quoted as JSON, so text from the PR cannot send control codes to the terminal.
     for (const d of row.declarations ?? []) {

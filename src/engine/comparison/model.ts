@@ -169,8 +169,10 @@ export interface BehavioralDifferenceRecord {
   /** Declared expected changes that cover a difference here, whatever the verdict; absent when none. */
   declarations?: ExpectedChange[];
 
-  /** ID of the protected behavior those declarations would otherwise have violated. */
+  /** ID of the strongest protected behavior those declarations would otherwise have violated. */
   overridesProtectedBehavior?: string;
+  /** IDs of all of them, strongest first. */
+  overridesProtectedBehaviors?: string[];
 
   /** Why the verdict is not what the remaining diffs alone would give. */
   note?: string;
