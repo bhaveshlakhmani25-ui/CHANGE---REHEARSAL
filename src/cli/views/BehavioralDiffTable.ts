@@ -88,10 +88,12 @@ function renderSummary(summary: ReportSummary): void {
   );
   console.log();
 
+  const n = summary.declared_overrides ?? 0;
+  const overrides = n > 0 ? chalk.yellow(` (${n} journey${n > 1 ? "s override" : " overrides"} protected behavior)`) : "";
   if (summary.regressions > 0) {
-    console.log(chalk.red.bold(`  ✗ ${summary.regressions} regression${summary.regressions > 1 ? "s" : ""} detected`));
+    console.log(chalk.red.bold(`  ✗ ${summary.regressions} regression${summary.regressions > 1 ? "s" : ""} detected`) + overrides);
   } else {
-    console.log(chalk.green.bold("  ✓ No regressions — ready to merge"));
+    console.log(chalk.green.bold("  ✓ No regressions — ready to merge") + overrides);
   }
   console.log();
 }
