@@ -36,6 +36,8 @@ export interface StartRehearsalRequest {
   requirement?: string;
   /** Optional GitHub PR number */
   pr_number?: number;
+  /** Replaces the PR's own .change-rehearsal/expected.json, even if empty. */
+  expected_changes?: ExpectedChange[];
 }
 
 export interface StartRehearsalResponse {

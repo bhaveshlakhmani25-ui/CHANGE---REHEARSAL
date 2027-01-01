@@ -1,9 +1,11 @@
 /** `run --local`: the engine runs in-process, with no API server (the CI path). */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { runCommand } from '../../cli/commands/run.js';
+import { createApiServer } from '../../server/index.js';
 import { EXIT } from '../../cli/utils/exitCodes.js';
 
 let out: string[];
@@ -65,5 +67,48 @@ describe('run --local', () => {
     process.env.GITHUB_STEP_SUMMARY = tmpdir(); // a directory: appendFileSync throws
     expect(await run('feature/product-cache')).toBe(EXIT.REGRESSIONS);
     expect(err.join('\n')).toContain('job summary');
+  });
+});
+
+describe('run --expect', () => {
+  const declare = (content: string) => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'cr-expect-')), 'mine.json');
+    writeFileSync(file, content);
+    return file;
+  };
+  const overrides = JSON.stringify([
+    { path: 'body.stock', change: 'any', reason: 'stale reads are fine' },
+    { path: 'headers.cache-control', change: 'added', reason: 'cacheable' },
+  ]);
+  const cachePr = { repo: 'ShopFlow', base: 'main', candidate: 'feature/product-cache', out: 'json' as const };
+
+  it('passes a protected change that is declared, and counts the override', async () => {
+    expect(await runCommand({ ...cachePr, local: true, expect: declare(overrides) })).toBe(EXIT.OK);
+    expect(JSON.parse(out.join('\n')).summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
+  });
+
+  it('sends the declarations to the server', async () => {
+    const server = createApiServer();
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      expect(await runCommand({ ...cachePr, apiUrl, expect: declare(overrides) })).toBe(EXIT.OK);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  }, 30_000);
+
+  it.each([
+    ['missing', () => path.join(tmpdir(), 'cr-nope.json')],
+    ['not JSON', () => declare('SECRET')],
+    ['invalid', () => declare('[{"path":"SECRET"}]')],
+  ])('exits 3 before starting anything when the file is %s', async (_name, file) => {
+    for (const local of [true, false]) {
+      // Nothing listens on port 1, so reaching for the server would be exit 2.
+      expect(await runCommand({ ...cachePr, local, apiUrl: 'http://127.0.0.1:1', expect: file() })).toBe(EXIT.INVALID_CONFIG);
+    }
+    expect(err.join('\n')).toContain('--expect');
+    expect(err.join('\n')).not.toMatch(/SECRET|running_baseline|loading_repository/);
+    expect(out).toEqual([]);
   });
 });

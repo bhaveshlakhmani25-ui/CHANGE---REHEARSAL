@@ -16,7 +16,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import chalk from "chalk";
 import type { Command } from "commander";
 import path from "node:path";
-import type { RehearsalReport, StartRehearsalRequest } from "../../shared/contracts.js";
+import type { ExpectedChange, RehearsalReport, StartRehearsalRequest } from "../../shared/contracts.js";
 import { startRehearsal, ApiError } from "../utils/apiClient.js";
 import { EXIT, exitCodeForReport } from "../utils/exitCodes.js";
 import { header, divider } from "../utils/formatters.js";
@@ -25,6 +25,7 @@ import { renderBehavioralDiffTable } from "../views/BehavioralDiffTable.js";
 import { fetchReport } from "../utils/apiClient.js";
 import { renderMarkdownReport } from "../views/MarkdownReport.js";
 import { rehearse, BuildFailedError } from "../../engine/rehearse.js";
+import { readExpectedChanges } from "../../engine/comparison/declarations.js";
 import { EngineError } from "../../engine/errors.js";
 import { resolveRepoPath } from "../../engine/demo/shopflow-repo.js";
 
@@ -47,6 +48,8 @@ export interface RunOptions {
   apiUrl?: string;
   /** Run the engine in-process instead of calling the API server (for CI). */
   local?: boolean;
+  /** JSON file of expected changes, used instead of the PR's own .change-rehearsal/expected.json. */
+  expect?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +81,10 @@ export function validateRunOptions(opts: RunOptions): ValidationResult {
     if (!Number.isInteger(prNum) || prNum <= 0) {
       errors.push("--pr must be a positive integer (GitHub PR number).");
     }
+  }
+
+  if (opts.expect !== undefined && opts.expect.trim() === "") {
+    errors.push("--expect needs the path of a JSON file with expected changes.");
   }
 
   return { valid: errors.length === 0, errors };
@@ -126,7 +133,17 @@ export async function runCommand(opts: RunOptions): Promise<number> {
     return EXIT.INVALID_CONFIG;
   }
 
-  if (opts.local) return runLocal(opts);
+  let expectedChanges: ExpectedChange[] | undefined;
+  if (opts.expect !== undefined) {
+    try {
+      expectedChanges = await readExpectedChanges(opts.expect, `--expect ${opts.expect}`);
+    } catch (err) {
+      console.error(chalk.red.bold("Invalid arguments:"), err instanceof Error ? err.message : String(err));
+      return EXIT.INVALID_CONFIG;
+    }
+  }
+
+  if (opts.local) return runLocal(opts, expectedChanges);
 
   // 2. Start screen
   renderStartScreen(opts);
@@ -140,6 +157,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
     candidate_ref: opts.candidate.trim(),
     ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),
     ...(opts.pr ? { pr_number: Number(opts.pr) } : {}),
+    ...(expectedChanges ? { expected_changes: expectedChanges } : {}),
   };
 
   // 4. POST /api/rehearsals
@@ -201,7 +219,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
 // ---------------------------------------------------------------------------
 
 /** Run the engine in this process. Progress goes to stderr so stdout carries only the report. */
-async function runLocal(opts: RunOptions): Promise<number> {
+async function runLocal(opts: RunOptions, expectedChanges?: ExpectedChange[]): Promise<number> {
   try {
     const { report } = await rehearse(
       {
@@ -209,6 +227,7 @@ async function runLocal(opts: RunOptions): Promise<number> {
         baseRef: opts.base.trim(),
         candidateRef: opts.candidate.trim(),
         ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),
+        ...(expectedChanges ? { expectedChanges } : {}),
         runId: `CR-LOCAL-${Date.now()}`,
       },
       (p) => console.error(chalk.dim(`· ${p.phase}`)),
@@ -254,6 +273,7 @@ export function registerRunCommand(program: Command): void {
     .requiredOption("--candidate <ref>", "Candidate Git ref (e.g. feature/my-change)")
     .option("--requirement <text>", "Free-text developer intent / requirement")
     .option("--pr <number>", "GitHub PR number (optional)")
+    .option("--expect <file>", "JSON file of expected changes, instead of .change-rehearsal/expected.json in the candidate")
     .option("--out <format>", "Output format: table (default) | json | markdown", "table")
     .option("--api-url <url>", "Override the engine API base URL")
     .option("--local", "Run the engine in-process (no API server needed; for CI)")

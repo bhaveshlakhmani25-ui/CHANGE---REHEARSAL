@@ -9,6 +9,7 @@ import type {
   JourneyReplayDetail,
   RehearsalReport,
   RehearsalStatusResponse,
+  RerunResponse,
   StartRehearsalResponse,
 } from '../../shared/contracts.js';
 
@@ -80,6 +81,34 @@ describe('engine API server', () => {
     expect(res.status).toBe(400);
     expect(res.body.error_code).toBe('INVALID_INPUT_CONTRACT');
   });
+
+  it('rejects invalid expected_changes without echoing them', async () => {
+    const refs = { repo_path: 'ShopFlow', base_ref: 'main', candidate_ref: 'feature/product-cache' };
+    for (const expected_changes of [null, 'x', [{ path: 'SECRET', change: 'added' }]]) {
+      const res = await api<{ error_code: string; message: string }>('/api/rehearsals', {
+        method: 'POST',
+        body: JSON.stringify({ ...refs, expected_changes }),
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error_code).toBe('INVALID_INPUT_CONTRACT');
+      expect(res.body.message).toContain('expected_changes');
+      expect(res.body.message).not.toContain('SECRET');
+    }
+  });
+
+  it('applies expected_changes, and keeps them for a rerun', async () => {
+    const expected_changes = [{ path: 'body.stock', change: 'changed', reason: 'stale reads are fine' }];
+    const start = await api<StartRehearsalResponse>('/api/rehearsals', {
+      method: 'POST',
+      body: JSON.stringify({ repo_path: 'ShopFlow', base_ref: 'main', candidate_ref: 'feature/product-cache', expected_changes }),
+    });
+    const rerun = await api<RerunResponse>(`/api/rehearsals/${start.body.run_id}/rerun`, { method: 'POST', body: '{}' });
+    for (const id of [start.body.run_id, rerun.body.new_run_id]) {
+      expect((await waitForRun(id)).status).toBe('completed');
+      const { body } = await api<RehearsalReport>(`/api/rehearsals/${id}/report`);
+      expect(body.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
+    }
+  }, 60_000);
 
   it('reports a missing branch as a failed run, not a crash', async () => {
     const start = await api<StartRehearsalResponse>('/api/rehearsals', {
