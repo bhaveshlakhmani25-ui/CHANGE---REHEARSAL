@@ -14,7 +14,7 @@
 
 import { loadRepository } from './repository/loader.js';
 import { extractChange } from './change/extractor.js';
-import { loadRehearsalConfig, toBehaviorModel } from './rehearsal-config.js';
+import { CONFIG_FILE, loadRehearsalConfig, toBehaviorModel } from './rehearsal-config.js';
 import { generateScenarioPlan } from './scenario/generator.js';
 import type { ScenarioPlan } from './scenario/model.js';
 import type { BehaviorJourney, BehaviorProtectedBehavior } from './behavior/model.js';
@@ -23,6 +23,8 @@ import { HttpAdapter } from './execution/http-adapter.js';
 import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
 import { compareAll } from './comparison/comparator.js';
+import { contractPath } from './comparison/matching.js';
+import { learnNoise, type NoiseMap } from './comparison/noise.js';
 import type { BehavioralDifferenceRecord } from './comparison/model.js';
 import { buildCapsule } from './evidence/capsule.js';
 import { buildReport, mapVerdict } from './evidence/report.js';
@@ -36,6 +38,7 @@ import type {
   RehearsalPhase,
   RehearsalReport,
   ReplayStepResult,
+  SuppressedNoise,
 } from '../shared/contracts.js';
 
 export interface RehearseInput {
@@ -137,11 +140,16 @@ export async function rehearse(
       paired.push(await executor.executeScenarioPair(plan, targets.baseline, targets.candidate, input.runId));
     }
 
+    const { noise, pass: noisePass } = config.service.seedPath
+      ? await runNoisePass(executor, generation.plans, paired, targets.baseline, input.runId)
+      : { noise: [], pass: { ran: false, skipped_reason: `${CONFIG_FILE} has no service.seedPath, so base cannot be reset for a second run` } };
+
     onProgress({ ...builds, phase: 'comparing' });
     const comparisonInputs = generation.plans.map((plan, i) => ({
       pairedResult: paired[i],
       scenarioPlan: plan,
       protectedBehaviors: behaviors,
+      noise: noise[i],
     }));
     const comparison = compareAll(comparisonInputs);
 
@@ -193,6 +201,14 @@ export async function rehearse(
     }
     if (prBroken.size > 0) report.summary.pr_broke = prBroken.size;
 
+    report.noise_pass = noisePass;
+    const suppressed = comparison.differences.flatMap(toSuppressedNoise);
+    if (suppressed.length > 0) report.suppressed_noise = suppressed;
+    for (const row of report.behavioral_diff_rows) {
+      const note = comparison.differences.find((d) => d.scenarioId === row.scenario_id)?.note;
+      if (note) row.note = note;
+    }
+
     const replays: Record<string, JourneyReplayDetail> = {};
     const capsules: Record<string, UiCapsule> = {};
     for (const [i, plan] of generation.plans.entries()) {
@@ -217,6 +233,14 @@ export async function rehearse(
       if (step?.baseline_result && step.candidate_result) {
         regression.evidence.baseline_observation = step.baseline_result;
         regression.evidence.candidate_observation = step.candidate_result;
+        regression.evidence.changed_fields = comparison.differences
+          .find((d) => d.differenceId === regression.behavioral_difference_id)
+          ?.stepResults.find((s) => s.sequence === step.sequence)
+          ?.fieldDiffs.map((d) => ({
+            path: contractPath(d.field),
+            base: d.kind === 'added' ? undefined : d.baselineValue,
+            candidate: d.kind === 'removed' ? undefined : d.candidateValue,
+          }));
       }
     }
 
@@ -233,9 +257,48 @@ export async function rehearse(
   }
 }
 
+/** Run every base journey again; each starts with the seed step, so only real noise differs. */
+async function runNoisePass(
+  executor: RehearsalExecutor,
+  plans: ScenarioPlan[],
+  paired: PairedExecutionResult[],
+  baseline: ExecutionTarget,
+  runId: string,
+): Promise<{ noise: NoiseMap[]; pass: NonNullable<RehearsalReport['noise_pass']> }> {
+  const noise: NoiseMap[] = [];
+  let unfinished = 0;
+  for (const [i, plan] of plans.entries()) {
+    const second = await executor.executeScenario(plan, baseline, runId);
+    if (PR_BROKE_STATUSES.has(second.status) || second.steps[0]?.status !== 'passed') unfinished += 1;
+    noise.push(learnNoise(paired[i].baseline, second));
+  }
+  return {
+    noise,
+    pass: {
+      ran: unfinished < plans.length,
+      ...(unfinished > 0
+        ? { skipped_reason: `base could not be seeded or did not finish its second run for ${unfinished} of ${plans.length} journeys` }
+        : {}),
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Engine → UI contract mappers
 // ---------------------------------------------------------------------------
+
+function toSuppressedNoise(diff: BehavioralDifferenceRecord): SuppressedNoise[] {
+  return (diff.suppressed ?? []).map((s) => ({
+    journey_id: diff.journeyId,
+    step_index: s.sequence,
+    path: s.path,
+    kind: s.diff.kind ?? 'changed',
+    base_a: s.baseA,
+    ...(s.baseB !== undefined ? { base_b: s.baseB } : {}),
+    candidate: s.diff.candidateValue,
+    reason: s.reason,
+  }));
+}
 
 function toContractJourney(j: BehaviorJourney): Journey {
   return {

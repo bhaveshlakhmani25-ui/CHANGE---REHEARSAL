@@ -2,6 +2,9 @@
  * Phase 1 acceptance: a real rehearsal of the ShopFlow demo repo.
  * Starts both builds as real processes and compares their HTTP behavior.
  */
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { rehearse, type RehearseOutcome } from '../../engine/rehearse.js';
 import { buildShopFlowRepo, SHOPFLOW_BRANCHES } from '../../engine/demo/shopflow-repo.js';
@@ -56,6 +59,25 @@ describe('real ShopFlow rehearsal', () => {
     const capsule = outcome.capsules['inventory-visibility-after-update'];
     expect(capsule.behavioral_evidence.candidate_observation.raw_output).toContain('"stock":3');
 
+    // Fields base disagrees with itself on are listed, and appear nowhere as a difference.
+    expect(outcome.report.noise_pass).toEqual({ ran: true });
+    for (const noisy of ['body.served_at_ms', 'headers.x-request-id']) {
+      expect(outcome.report.suppressed_noise).toContainEqual(
+        expect.objectContaining({ journey_id: 'inventory-visibility-after-update', path: noisy, kind: 'changed', reason: 'base_unstable' }),
+      );
+    }
+    const changed = outcome.report.regressions[0].evidence.changed_fields!;
+    expect(changed).toContainEqual({ path: 'body.stock', base: 1, candidate: 3 });
+    // An added field has no base value, which is not the same as null.
+    expect(changed).toContainEqual({ path: 'headers.cache-control', base: undefined, candidate: 'public, max-age=60' });
+    const shownAsDifferent = JSON.stringify([
+      changed,
+      outcome.report.regressions[0].evidence.reproduction_steps,
+      Object.values(outcome.replays).flatMap((r) => r.steps.map((s) => s.explanation)),
+      Object.values(outcome.capsules).map((c) => [c.behavioral_evidence.diff_detail, c.behavioral_evidence.explanation]),
+    ]);
+    expect(shownAsDifferent).not.toMatch(/served_at_ms|x-request-id/);
+
     expect(outcome.focusJourneyId).toBe('inventory-visibility-after-update');
     expect(outcome.capsules['inventory-visibility-after-update'].verdict.verdict).toBe('regression');
     expect(phases[0]).toBe('loading_repository');
@@ -74,6 +96,46 @@ describe('real ShopFlow rehearsal', () => {
     expect(verdicts.filter((v) => v === 'preserved')).toHaveLength(4);
     expect(outcome.report.summary.regressions).toBe(0);
     expect(outcome.focusJourneyId).toBeUndefined();
+  }, 60_000);
+
+  it('skips the noise pass, and says why, when base has no seedPath', async () => {
+    const unseeded = await buildShopFlowRepo();
+    const file = path.join(unseeded, 'change-rehearsal.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    delete config.service.seedPath;
+    writeFileSync(file, JSON.stringify(config));
+    execFileSync('git', ['-C', unseeded, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'no seed']);
+
+    const { report } = await rehearse({
+      repoPath: unseeded,
+      baseRef: SHOPFLOW_BRANCHES.base,
+      candidateRef: SHOPFLOW_BRANCHES.refactor,
+      runId: 'CR-TEST-UNSEEDED',
+    });
+    expect(report.noise_pass?.ran).toBe(false);
+    expect(report.noise_pass?.skipped_reason).toContain('seedPath');
+    expect(report.suppressed_noise).toBeUndefined();
+  }, 60_000);
+
+  it('finishes and says so when base does not survive its second run', async () => {
+    const fragile = await buildShopFlowRepo();
+    const file = path.join(fragile, 'server.mjs');
+    // Four journeys have steps, so the fifth seed call is the start of the second pass.
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace('products = new Map((body', 'if ((globalThis.seeds = (globalThis.seeds ?? 0) + 1) > 4) process.exit(1);\n    products = new Map((body'),
+    );
+    execFileSync('git', ['-C', fragile, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'fragile']);
+
+    const outcome = await rehearse({
+      repoPath: fragile,
+      baseRef: SHOPFLOW_BRANCHES.base,
+      candidateRef: SHOPFLOW_BRANCHES.regression,
+      runId: 'CR-TEST-FRAGILE',
+    });
+    expect(verdictOf(outcome, 'inventory-visibility-after-update')).toBe('regression');
+    expect(outcome.report.noise_pass).toEqual({ ran: false, skipped_reason: expect.stringContaining('second run') });
+    expect(outcome.report.suppressed_noise).toBeUndefined();
   }, 60_000);
 
   it('reports build_failed cleanly when a ref does not exist', async () => {

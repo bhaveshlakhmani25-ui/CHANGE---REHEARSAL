@@ -1,5 +1,6 @@
 // ShopFlow — tiny product/inventory/cart API used as the Change Rehearsal demo target.
 // Checkout-crash variant: checkout drops the connection instead of answering (a PR that breaks a journey).
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 let products = new Map();
@@ -18,7 +19,7 @@ const routes = [
   }],
   ["GET", /^\/products\/([^/]+)$/, ([, id]) => {
     const product = getProduct(id);
-    return product ? [200, product] : [404, { error: "product_not_found" }];
+    return product ? [200, { ...product, served_at_ms: Date.now() }] : [404, { error: "product_not_found" }];
   }],
   ["PUT", /^\/inventory\/([^/]+)$/, ([, id], body) => {
     const product = products.get(id);
@@ -46,6 +47,7 @@ const routes = [
 ];
 
 createServer(async (req, res) => {
+  res.setHeader("x-request-id", randomUUID());
   let raw = "";
   for await (const chunk of req) raw += chunk;
   const body = raw ? JSON.parse(raw) : {};

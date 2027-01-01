@@ -5,6 +5,10 @@ import type { BehavioralDifferenceRecord } from '../../engine/comparison/model.j
 import { normalizeHttpObservation } from '../../engine/execution/normalization.js';
 import type { ExecutionStatus, ScenarioExecutionResult, StepExecutionResult } from '../../engine/execution/model.js';
 import { learnNoise, splitNoise } from '../../engine/comparison/noise.js';
+import { compareScenario } from '../../engine/comparison/comparator.js';
+import type { BehaviorProtectedBehavior } from '../../engine/behavior/model.js';
+import type { PairedExecutionResult } from '../../engine/execution/model.js';
+import type { ScenarioPlan } from '../../engine/scenario/model.js';
 import { toBehaviorModel } from '../../engine/rehearsal-config.js';
 import { generateScenarioPlan } from '../../engine/scenario/generator.js';
 
@@ -51,9 +55,16 @@ describe('field diff kinds', () => {
       confidence: 'inferred', provenance: { confidence: 'inferred', sourceKind: 'inference', sourceRef: 'r' },
       baselineExecutionStatus: 'passed', candidateExecutionStatus: 'passed',
       comparedAt: '2027-01-01T00:00:00.000Z', comparatorVersion: '1.0',
+      suppressed: [{
+        stepId: 'st', sequence: 1, path: 'body.t', baseA: 1, baseB: 2, reason: 'base_unstable',
+        diff: extractFieldDiffs(1, 3, 'http_response.body.t')[0],
+      }],
+      note: 'why',
     };
     const out = deserializeDifferenceRecord(serializeDifferenceRecord(record));
     expect(out.stepResults[0].fieldDiffs[0]).toMatchObject({ kind: 'changed', reordered: true });
+    expect(out.suppressed).toEqual(record.suppressed);
+    expect(out.note).toBe('why');
   });
 });
 
@@ -202,5 +213,80 @@ describe('noise rules', () => {
     const copy = structuredClone(steps);
     splitNoise(steps, learnNoise(journey({ body: { t: 1 } }), journey({ body: { t: 2 } })));
     expect(steps).toEqual(copy);
+  });
+});
+
+describe('comparator with noise', () => {
+  const behavior = (observable: string, patch: Partial<BehaviorProtectedBehavior> = {}): BehaviorProtectedBehavior => ({
+    id: `pb-${observable}`, description: `${observable} is right`, observable, expectedOutcome: 'as written',
+    confidence: 'contract_derived', provenance: { confidence: 'contract_derived' }, relatedJourneyIds: ['j'], ...patch,
+  });
+  /** Base returns `a` then `b`; the PR returns `pr`. */
+  function compare(a: Step, b: Step, pr: Step, protectedBehaviors: BehaviorProtectedBehavior[], expectedInvariantSummary?: string) {
+    const baseline = { ...journey(a), status: (a.status ?? 200) >= 400 ? 'failed' : 'passed' } as ScenarioExecutionResult;
+    const candidate = { ...journey(pr), status: (pr.status ?? 200) >= 400 ? 'failed' : 'passed' } as ScenarioExecutionResult;
+    return compareScenario({
+      pairedResult: { scenarioId: 's', baseline, candidate } as PairedExecutionResult,
+      scenarioPlan: {
+        id: 's', confidence: 'inferred', provenance: { confidence: 'inferred' }, expectedInvariantSummary,
+        traceability: { sourceJourneyId: 'j', sourceBehaviorIds: [] },
+      } as unknown as ScenarioPlan,
+      protectedBehaviors,
+      noise: learnNoise(baseline, journey(b)),
+    });
+  }
+  const body = (b: unknown, status?: number): Step => ({ body: b, status });
+  const UNSTABLE = 'protected field is unstable on base';
+
+  it('preserves a journey whose only differences are noise, and lists them', () => {
+    const r = compare(
+      body({ stock: 1, served_at_ms: 1 }), body({ stock: 1, served_at_ms: 2 }), body({ stock: 1, served_at_ms: 3 }),
+      [behavior('stock')],
+    );
+    expect(r.verdict).toBe('PRESERVED');
+    expect(r.note).toBeUndefined();
+    expect(r.suppressed?.map((s) => s.path)).toEqual(['body.served_at_ms']);
+    expect(r.stepResults.flatMap((s) => s.fieldDiffs)).toEqual([]);
+    expect(r.detail).not.toContain('identical');
+  });
+
+  it.each(['confirmed', 'test_derived', 'contract_derived', 'inferred'] as const)(
+    'never preserves a journey whose protected field is noisy (%s)',
+    (confidence) => {
+      const r = compare(body({ stock: 1 }), body({ stock: 2 }), body({ stock: 3 }), [behavior('stock', { confidence })]);
+      expect(r).toMatchObject({ verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE });
+      expect(r.summary).toContain('body.stock');
+    },
+  );
+
+  it('applies to journeys that fail on both sides and to hinted ones', () => {
+    const pb = [behavior('stock')];
+    expect(compare(body({ stock: 1 }, 409), body({ stock: 2 }, 409), body({ stock: 3 }, 409), pb)).toMatchObject({
+      verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE,
+    });
+    expect(compare(body({ stock: 1, x: 1 }), body({ stock: 2, x: 1 }), body({ stock: 3, x: 2 }), pb, 'intentional')).toMatchObject({
+      verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE,
+    });
+  });
+
+  it('still reports a real regression on another protected field', () => {
+    const r = compare(
+      body({ stock: 1, total: 10 }), body({ stock: 2, total: 10 }), body({ stock: 3, total: 99 }),
+      [behavior('stock'), behavior('total')],
+    );
+    expect(r.verdict).toBe('REGRESSION');
+    expect(r.summary).toContain('total is right');
+    expect(r.detail).not.toContain('stock');
+  });
+
+  it('ignores a protected behavior of another journey', () => {
+    const r = compare(body({ stock: 1 }), body({ stock: 2 }), body({ stock: 3 }), [behavior('stock', { relatedJourneyIds: ['other'] })]);
+    expect(r.verdict).toBe('PRESERVED');
+  });
+
+  it('does not take the word "body" in a behavior for every body field, unless the whole body is protected', () => {
+    const noisy = [body({ stock: 1, t: 1 }), body({ stock: 1, t: 2 }), body({ stock: 1, t: 3 })] as const;
+    expect(compare(...noisy, [behavior('body.stock')]).verdict).toBe('PRESERVED');
+    expect(compare(...noisy, [behavior('body')]).verdict).toBe('POTENTIAL_DIFFERENCE');
   });
 });

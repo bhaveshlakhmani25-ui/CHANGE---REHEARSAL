@@ -312,9 +312,23 @@ const validReport = {
       journey_name: "product-browsing",
       verdict: "preserved",
       confidence_source: "confirmed",
-      is_regression: false
+      is_regression: false,
+      note: "protected field is unstable on base"
     }
   ],
+  suppressed_noise: [
+    {
+      journey_id: "jrn-002",
+      step_index: 2,
+      path: "body.served_at_ms",
+      kind: "changed",
+      base_a: 1,
+      base_b: 2,
+      candidate: 3,
+      reason: "base_unstable"
+    }
+  ],
+  noise_pass: { ran: true },
   capsule_ref: {
     json_path: "rehearsal-report.json",
     markdown_path: "rehearsal-report.md"

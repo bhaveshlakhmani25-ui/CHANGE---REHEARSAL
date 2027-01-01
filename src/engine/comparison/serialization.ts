@@ -316,6 +316,10 @@ function normalizeDifferenceRecord(r: BehavioralDifferenceRecord): BehavioralDif
         return a.stepId.localeCompare(b.stepId);
       })
       .map(normalizeStepResult),
+    ...(r.suppressed !== undefined
+      ? { suppressed: r.suppressed.map((s) => ({ ...s, diff: normalizeFieldDiff(s.diff) })) }
+      : {}),
+    ...(r.note !== undefined ? { note: r.note } : {}),
     confidence: r.confidence,
     provenance: {
       confidence: r.provenance.confidence,

@@ -162,6 +162,8 @@ export interface BehavioralDiffRow {
   evidence_id?: string;
   /** Base ran this journey, but the PR timed out / errored / was blocked on it. */
   pr_broke?: true;
+  /** Why the verdict is not what the listed differences alone would give. */
+  note?: string;
 }
 
 export interface Observation {
@@ -177,6 +179,8 @@ export interface RegressionEvidence {
   candidate_observation: Observation;
   reproduction_steps: string[];
   affected_files: string[];
+  /** The diverging step's differences, without suppressed noise. base / candidate is undefined when the field is absent there. */
+  changed_fields?: { path: string; base: unknown; candidate: unknown }[];
 }
 
 export interface Regression {
@@ -209,6 +213,21 @@ export interface ReportSummary {
   verdict: FinalVerdict;
 }
 
+/** A difference that does not count against the PR, listed with its values. */
+export interface SuppressedNoise {
+  journey_id: string;
+  /** 1-based, same as ReplayStepResult.sequence (the seed step, when there is one, is 1) */
+  step_index: number;
+  /** Field path without array indexes, e.g. "body.items.price" */
+  path: string;
+  kind: "added" | "removed" | "changed";
+  base_a: unknown;
+  /** An example value from the second base run; in a list it can come from another element. */
+  base_b?: unknown;
+  candidate: unknown;
+  reason: "base_unstable" | "ignore_rule";
+}
+
 export interface RehearsalReport {
   rehearsal_run_id: string;
   change: ChangeSummary;
@@ -219,6 +238,10 @@ export interface RehearsalReport {
   behavioral_diff_rows: BehavioralDiffRow[];
   regressions: Regression[];
   summary: ReportSummary;
+  /** Absent when nothing was suppressed. */
+  suppressed_noise?: SuppressedNoise[];
+  /** Whether base was run a second time to find noise; the reason also covers journeys a pass could not finish. */
+  noise_pass?: { ran: boolean; skipped_reason?: string };
   capsule_ref?: {
     json_path: string;
     markdown_path: string;

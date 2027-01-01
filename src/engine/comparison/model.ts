@@ -26,6 +26,7 @@
 
 import type { ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import type { ExecutionStatus } from '../execution/model.js';
+import type { NoiseMap, SuppressedDiff } from './noise.js';
 
 // Re-export for consumers that stay within the comparison domain.
 export type { ConfidenceLevel, BehaviorProvenance, ExecutionStatus };
@@ -160,6 +161,12 @@ export interface BehavioralDifferenceRecord {
   /** Step-level comparison results (one per matched step pair) */
   stepResults: StepComparisonResult[];
 
+  /** Diffs taken out of stepResults because noise explains them; absent when there are none. */
+  suppressed?: SuppressedDiff[];
+
+  /** Why the verdict is not what the remaining diffs alone would give. */
+  note?: string;
+
   /**
    * Confidence level of the comparison result.
    * Carried over from the source protected behavior or scenario.
@@ -216,6 +223,8 @@ export interface ComparisonInput {
    * May be empty when the scenario has no directly linked behavior.
    */
   protectedBehaviors: import('../behavior/model.js').BehaviorProtectedBehavior[];
+  /** Fields base disagreed with itself on (learnNoise). Absent when base ran only once. */
+  noise?: NoiseMap;
 }
 
 // ---------------------------------------------------------------------------

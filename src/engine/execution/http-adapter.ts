@@ -7,6 +7,7 @@
  *
  * Transport headers that differ on every request (date, connection, ...) are
  * dropped before normalization so they never surface as behavioral diffs.
+ * Other volatile fields are found by running base twice (comparison/noise.ts).
  */
 
 import type { ScenarioPlanStep } from '../scenario/model.js';
@@ -14,7 +15,6 @@ import type { StepExecutionResult } from './model.js';
 import type { AdapterContext, ExecutionAdapter } from './adapter.js';
 import { normalizeHttpObservation } from './normalization.js';
 
-// shortcut: fixed noise list; replace with Diffy-style primary/secondary noise detection in Phase 4.
 const TRANSPORT_HEADERS = new Set([
   'date',
   'connection',

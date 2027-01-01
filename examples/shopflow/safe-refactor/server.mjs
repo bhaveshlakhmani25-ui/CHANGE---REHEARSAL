@@ -1,5 +1,6 @@
 // ShopFlow — tiny product/inventory/cart API used as the Change Rehearsal demo target.
 // Candidate "refactor/route-helpers": same behavior, handlers tidied into helpers.
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 let products = new Map();
@@ -21,7 +22,7 @@ const routes = [
   }],
   ["GET", /^\/products\/([^/]+)$/, ([, id]) => {
     const product = getProduct(id);
-    return product ? [200, product] : notFound();
+    return product ? [200, { ...product, served_at_ms: Date.now() }] : notFound();
   }],
   ["PUT", /^\/inventory\/([^/]+)$/, ([, id], body) => {
     const product = products.get(id);
@@ -54,6 +55,7 @@ const routes = [
 ];
 
 createServer(async (req, res) => {
+  res.setHeader("x-request-id", randomUUID());
   let raw = "";
   for await (const chunk of req) raw += chunk;
   const body = raw ? JSON.parse(raw) : {};

@@ -64,8 +64,40 @@
           },
           "is_regression": { "type": "boolean" },
           "regression_id": { "type": "string" },
-          "evidence_ref": { "type": "string" }
+          "evidence_ref": { "type": "string" },
+          "note": {
+            "type": "string",
+            "description": "Why the verdict is not what the listed differences alone would give."
+          }
         }
+      }
+    },
+    "suppressed_noise": {
+      "type": "array",
+      "description": "Differences that do not count against the PR, listed with their values.",
+      "items": {
+        "type": "object",
+        "required": ["journey_id", "step_index", "path", "kind", "base_a", "candidate", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "journey_id": { "type": "string" },
+          "step_index": { "type": "integer", "minimum": 1 },
+          "path": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["added", "removed", "changed"] },
+          "base_a": {},
+          "base_b": {},
+          "candidate": {},
+          "reason": { "type": "string", "enum": ["base_unstable", "ignore_rule"] }
+        }
+      }
+    },
+    "noise_pass": {
+      "type": "object",
+      "required": ["ran"],
+      "additionalProperties": false,
+      "properties": {
+        "ran": { "type": "boolean" },
+        "skipped_reason": { "type": "string" }
       }
     },
     "capsule_ref": {
