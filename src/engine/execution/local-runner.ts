@@ -51,11 +51,12 @@ export async function startService(
   command: string,
   healthPath: string,
   timeoutMs = 20_000,
+  extraEnv?: Record<string, string>,
 ): Promise<RunningService> {
   const port = await freePort();
   const child = spawn('sh', ['-c', command], {
     cwd: dir,
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'test' },
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'test', ...extraEnv },
     detached: true, // own process group, so stop() also kills grandchildren
     stdio: ['ignore', 'ignore', 'pipe'],
   });
