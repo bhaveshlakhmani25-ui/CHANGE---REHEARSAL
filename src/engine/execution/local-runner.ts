@@ -78,6 +78,7 @@ export async function startService(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (exited !== null) {
+      stop(); // the command may have left processes behind
       throw new EngineError('SERVICE_START_FAILED', `"${command}" exited with code ${exited}. ${stderr.trim()}`);
     }
     try {
