@@ -152,6 +152,65 @@ describe('renderMarkdownReport', () => {
     expect(renderMarkdownReport(report())).not.toContain('<details>');
   });
 
+  it('marks a field an ignore rule covers instead of showing an absent second base run', () => {
+    const { base_b: _, ...once } = noise;
+    const md = renderMarkdownReport(report((r) => (r.suppressed_noise = [{ ...once, reason: 'ignore_rule' }])));
+    expect(md).toContain('| a\\|1 | (ignore rule) | 3 |');
+  });
+
+  describe('declared changes', () => {
+    const declared = { path: 'headers.<x>', change: 'added' as const, reason: 'a|b is meant' };
+    const QUOTE = '  - declared: headers.&lt;x&gt; added: a\\|b is meant';
+    const between = (md: string, from: string, to: string) => md.slice(md.indexOf(from), md.indexOf(to));
+
+    it('quotes path, change and reason under an intended journey', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], { journey_name: 'Details', verdict: 'intentional_change', declarations: [declared] });
+        }),
+      );
+      expect(md).toContain(`### Intended changes\n\n- Details\n${QUOTE}`);
+      expect(md).not.toContain('overrid');
+    });
+
+    it('lists overrides directly after regressions, and not again as plain intended changes', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], {
+            journey_name: 'Stock', verdict: 'intentional_change', declarations: [declared], overrides_protected_behavior: 'pb-<1>',
+          });
+          r.summary.declared_overrides = 1;
+        }),
+      );
+      expect(md.match(/^### .*/gm)!.slice(0, 2)).toEqual(['### Regressions', '### Intended, overriding protected behavior']);
+      expect(md).toContain(`- Stock: intended: overrides protected behavior pb-&lt;1&gt;\n${QUOTE}`);
+      expect(md).not.toContain('### Intended changes');
+      expect(md.split('\n')[2]).toContain('1 overriding protected behavior');
+    });
+
+    it('shows an override even when the journey is not intended as a whole', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], {
+            journey_name: 'Mixed', verdict: 'potentially_affected', declarations: [declared], overrides_protected_behavior: 'pb-1',
+          });
+        }),
+      );
+      expect(between(md, '### Intended, overriding', '### Potentially affected')).toContain('- Mixed');
+      expect(between(md, '### Potentially affected', '<sub>')).toContain('- Mixed');
+    });
+
+    it('caps a long list and says so', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], { verdict: 'intentional_change', declarations: Array.from({ length: 30 }, () => declared) });
+        }),
+      );
+      expect(md.split(QUOTE)).toHaveLength(9);
+      expect(md).toContain('  - …and 22 more declared');
+    });
+  });
+
   it('shows the note of a potentially affected journey', () => {
     const md = renderMarkdownReport(
       report((r) => {
