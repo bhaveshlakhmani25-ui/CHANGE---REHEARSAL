@@ -102,6 +102,7 @@ export async function createCoverageCollector(): Promise<CoverageCollector> {
       // Node's NODE_OPTIONS parser takes double quotes with backslash escapes, like JSON.
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(preload)}`.trim(),
     },
+    // shortcut: work a handler does after its response counts for the next journey, or for none after the last one; wait for the service to go idle first when real services do much of it
     async snapshot() {
       try {
         const processes = await ask(String(++requests));
