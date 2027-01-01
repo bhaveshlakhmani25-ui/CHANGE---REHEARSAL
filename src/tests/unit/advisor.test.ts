@@ -44,7 +44,7 @@ describe('askAdvisor', () => {
     const { baseUrl, requests } = await ollama(json(good));
     expect(await askAdvisor('llama3.1:8b', question, { baseUrl })).toEqual(good);
     expect(requests).toHaveLength(3);
-    expect(requests[0]).toMatchObject({ model: 'llama3.1:8b', stream: false, format: { type: 'object' } });
+    expect(requests[0]).toMatchObject({ model: 'llama3.1:8b', stream: false, think: false, format: { type: 'object', properties: { intent_quote: { maxLength: 200 } } } });
   });
 
   it('returns needs_review when any one sample says so', async () => {
@@ -66,6 +66,15 @@ describe('askAdvisor', () => {
   ])('drops the answer when one sample has: %s', async (_name, change) => {
     const { baseUrl } = await ollama(json(good, { ...good, ...change }, good));
     expect(await askAdvisor('m', question, { baseUrl })).toBeNull();
+  });
+
+  it('lets the model pick only from the changed lines and the given fields', async () => {
+    const diff = 'a.js\n@@ -1 +1,2 @@\n same\n-  old();\n+  fresh();\n+\n+  fresh();';
+    const { baseUrl, requests } = await ollama(json(good));
+    await askAdvisor('m', { ...question, diff }, { baseUrl });
+    expect(requests[0]).toMatchObject({
+      format: { properties: { field: { enum: ['headers.cache-control', 'body.stock'] }, diff_quote: { enum: ['old();', 'fresh();'] } } },
+    });
   });
 
   it.each(['not json', 'null', '[]', '"likely_intended"'])('drops a reply of %j', async (content) => {
