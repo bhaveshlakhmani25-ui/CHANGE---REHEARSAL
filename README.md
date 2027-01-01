@@ -204,6 +204,7 @@ Add a `change-rehearsal.json` to your repository. The engine reads it **from the
 - **`service.start`** runs in a fresh git worktree for each side, with `PORT` set to a free port. **`seedPath`** (optional) is called with `seed` before each journey so both sides start from the same state. It also makes the second base run of the [noise pass](#noise) possible.
 - **Verdicts** come from deterministic rules; no LLM decides anything:
   - A difference on a protected behavior's `observable` field is a **regression** when the behavior's `confidence` is `contract_derived` or stronger. With `inferred` confidence it is only **potentially affected**.
+    An `observable` that is a path, such as `body.stock`, covers only the field with that path or last name. Plain words, such as `stock`, match any field with one of those names.
   - A difference the PR [declared](#declare-expected-changes) is expected. If every difference in a journey is declared, the journey is an **intentional change**.
   - `--requirement` text and step `expect` hints never decide a verdict.
 - Requests are HTTP/JSON. Transport headers such as `Date` are ignored, and timestamps and UUIDs in bodies are normalized.

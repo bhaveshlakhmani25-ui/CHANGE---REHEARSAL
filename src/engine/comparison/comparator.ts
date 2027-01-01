@@ -478,21 +478,7 @@ function suppressedProtectedPaths(
   suppressed: SuppressedDiff[],
 ): string[] {
   const linked = behaviorsLinkedTo(behaviors, plan);
-  const isProtected = (s: SuppressedDiff) =>
-    linked.some((b) => {
-      // Same rule as for a regression, except that "body.stock" names one field:
-      // there the word "body" must not match every noisy body field.
-      const named = contractPath(b.observable.trim().toLowerCase());
-      if (!/^(body|headers)\.[\w.-]+$/.test(named)) return isBehaviorViolated(b, [s.diff]);
-      return withBaseLeaves(s.diff).some((d) => {
-        const path = contractPath(d.field).toLowerCase();
-        return (
-          path.startsWith(named) ||
-          named.startsWith(`${path}.`) ||
-          path.split('.').includes(named.slice(named.lastIndexOf('.') + 1))
-        );
-      });
-    });
+  const isProtected = (s: SuppressedDiff) => linked.some((b) => isBehaviorViolated(b, [s.diff]));
   return [...new Set(suppressed.filter(isProtected).map((s) => s.path))];
 }
 
@@ -510,10 +496,22 @@ function withBaseLeaves(diff: ObservationFieldDiff): ObservationFieldDiff[] {
 }
 
 /**
+ * Whether an observable that is a path, such as "body.stock", names this field: the same path, one above
+ * or below it, or the same last name elsewhere. Undefined when the observable is words, not a path.
+ */
+function pathNamesField(observable: string, field: string): boolean | undefined {
+  const named = contractPath(observable.trim().toLowerCase());
+  if (!/^(body|headers)\.[\w.-]+$/.test(named)) return undefined;
+  const path = contractPath(field).toLowerCase();
+  return path.startsWith(named) || named.startsWith(`${path}.`) || path.split('.').includes(named.slice(named.lastIndexOf('.') + 1));
+}
+
+/**
  * Determine whether the observed field diffs violate a protected behavior.
  *
  * A behavior is considered violated when:
- *   1. The behavior's observable or description mentions a changed field name, OR
+ *   1. The behavior's observable is the path of a changed field, or, when it is not a path,
+ *      the observable or description mentions a changed field name, OR
  *   2. The behavior's expectedOutcome is inconsistent with the candidate values.
  *
  * Conservative approach: we prefer false negatives (missing a regression) over
@@ -541,8 +539,9 @@ function isBehaviorViolated(
 
     // Check if this diff's field is related to the behavior's observable
     const fieldMatchesObservable =
-      fieldLower.includes(observableLower) ||
-      fieldSegments.some((segment) => observableWords.has(segment) || descriptionWords.has(segment));
+      pathNamesField(behavior.observable, diff.field) ??
+      (fieldLower.includes(observableLower) ||
+        fieldSegments.some((segment) => observableWords.has(segment) || descriptionWords.has(segment)));
 
     if (!fieldMatchesObservable) continue;
 

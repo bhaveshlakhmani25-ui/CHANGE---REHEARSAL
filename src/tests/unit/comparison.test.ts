@@ -534,6 +534,23 @@ describe('3. Declared expected change → INTENTIONAL_CHANGE', () => {
     });
   });
 
+  it.each<[string, string, Record<string, unknown>, Record<string, unknown>, string]>([
+    ['body.stock', 'another body field', { name: 'a' }, { name: 'b' }, 'POTENTIAL_DIFFERENCE'],
+    ['body.stock', 'another field that is removed', { name: 'a' }, {}, 'POTENTIAL_DIFFERENCE'],
+    ['headers.etag', 'a body field', { name: 'a' }, { name: 'b' }, 'POTENTIAL_DIFFERENCE'],
+    ['body.stock', 'the field itself', { stock: 1 }, { stock: 3 }, 'REGRESSION'],
+    ['Body.Stock', 'the field itself, in another case', { stock: 1 }, { stock: 3 }, 'REGRESSION'],
+    ['body.stock', 'the field further down', { product: { stock: 1 } }, { product: { stock: 3 } }, 'REGRESSION'],
+    ['body.stock', 'a removed parent', { product: { stock: 1 } }, {}, 'REGRESSION'],
+    ['body.product.stock', 'a replaced parent', { product: { stock: 1 } }, { product: null }, 'REGRESSION'],
+    ['body.items.unit_price', 'the field in a list', { items: [{ unit_price: 1 }] }, { items: [{ unit_price: 2 }] }, 'REGRESSION'],
+    ['body.items.unit_price', 'a neighbor in the list', { items: [{ qty: 1 }] }, { items: [{ qty: 2 }] }, 'POTENTIAL_DIFFERENCE'],
+    ['stock', 'a word observable', { stock: 1 }, { stock: 3 }, 'REGRESSION'],
+    ['response body unit_price', 'a sentence that names the body', { unit_price: 1 }, { unit_price: 2 }, 'REGRESSION'],
+  ])('observable "%s" and %s', (observable, _name, base, pr, verdict) => {
+    expect(compare(base, pr, [], [makeBehavior('Protected', observable, 'latest write', 'contract_derived')]).verdict).toBe(verdict);
+  });
+
   it('cannot declare a missing step', () => {
     const r = compareScenario({
       pairedResult: makePaired(
