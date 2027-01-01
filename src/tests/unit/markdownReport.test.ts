@@ -14,6 +14,22 @@ describe('mdCell', () => {
   it('escapes a backslash before a pipe', () => expect(mdCell('x\\|y')).toBe('x\\\\\\|y'));
   it('never emits raw HTML', () => expect(mdCell('<script>x</script>')).not.toContain('<'));
   it('flattens newlines', () => expect(mdCell('l1\nl2')).toBe('l1 l2'));
+  const Z = '\u200b'; // zero-width space: invisible, and stops GitHub from linking
+  it.each([
+    ['a link', '[x](https://evil.test)', `\\[x\\](https:${Z}//evil.test)`],
+    ['an image', '![x](http://evil.test/a.png)', `!\\[x\\](http:${Z}//evil.test/a.png)`],
+    ['a reference link', '[x][y]', '\\[x\\]\\[y\\]'],
+    ['a bare URL', 'see HTTPS://evil.test', `see HTTPS:${Z}//evil.test`],
+    ['a www address', 'see www.evil.test', `see www${Z}.evil.test`],
+    ['mentions and mail addresses', '@user @org/team a@b.test', `@${Z}user @${Z}org/team a@${Z}b.test`],
+    ['an issue reference', 'org/repo#12', `org/repo#${Z}12`],
+    ['a link behind an escaped bracket', '\\[x](y)', '\\\\\\[x\\](y)'],
+    ['control characters', 'a\u001b[31mb\u0000c\u009bd\u007f', 'a\\[31mbcd'],
+    ['a mention and a URL hidden by control characters', '@\u0001user https:\u0000//x', `@${Z}user https:${Z}//x`],
+  ])('neutralises %s', (_name, value, safe) => expect(mdCell(value)).toBe(safe));
+  it.each(['body.items.unit_price', 'public, max-age=60', '12.5', '{"x":1}', 'a (b) - c: d!', '2027-01-01T10:00:00Z'])(
+    'leaves %s as it is', (value) => expect(mdCell(value)).toBe(value),
+  );
   it('caps long values', () => {
     const cell = mdCell('x'.repeat(500));
     expect(cell).toHaveLength(121);

@@ -20,16 +20,21 @@ const VERDICT_LABEL: Record<FinalVerdict, string> = {
   build_failed: "Build failed",
 };
 
-/** Make an untrusted value safe in Markdown: no pipes, code spans, HTML or line breaks. */
+/**
+ * Make an untrusted value safe in Markdown: no pipes, code spans, HTML, line breaks, control characters,
+ * links, images or mentions. GitHub links bare URLs, @names and #numbers even when they are escaped, so those
+ * get a zero-width space. In "www." it goes before the dot: after it, GitHub would still make a link.
+ */
 const mdEscape = (value: string): string =>
   value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\p{Cc}/gu, "") // before the rest, so that removing one cannot join up a link
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|")
-    .replace(/`/g, "\\`");
+    .replace(/[\\|`[\]]/g, "\\$&")
+    .replace(/[@#](?=\w)/g, "$&\u200b")
+    .replace(/:(?=\/\/)|www(?=\.)/gi, "$&\u200b");
 
 /** Escape an untrusted value and cap it for one table cell. */
 export function mdCell(value: string): string {

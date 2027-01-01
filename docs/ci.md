@@ -53,7 +53,8 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           # 0, 1 and 4 come with a report; anything else means the engine could not run.
           if [ "$code" != 0 ] && [ "$code" != 1 ] && [ "$code" != 4 ]; then
-            { echo "## Change Rehearsal: could not run (exit $code)"; echo; echo '```'; tail -n 20 rehearsal.err; echo '```'; } > rehearsal.md
+            # Indented, not fenced: the output can quote the PR, and a line of backticks would end a fence.
+            { echo "## Change Rehearsal: could not run (exit $code)"; echo; tail -n 20 rehearsal.err | tr -d '\000-\010\013-\037\177' | sed 's/^/    /'; } > rehearsal.md
           fi
           exit 0
 
@@ -74,7 +75,7 @@ What it does:
 - **Noise check.** When `service.seedPath` is set, each journey runs a second time on base, so a run takes longer. Differences that base produces by itself are listed in a collapsed "Suppressed noise" block in the PR comment (see the README, "Noise").
 - **Declared changes.** A PR can list the differences it means to make in `.change-rehearsal/expected.json` (see the README, "Declare expected changes"). Entries that are already on the base branch are ignored, and the comment says how many. A declared change to a protected behavior does not fail the job. The comment lists it under "Intended, overriding protected behavior", so check that section before merging.
 - **Ignore rules.** `ignore` rules come from the base's `change-rehearsal.json`, so a PR can't add one to pass its own check (see the README, "Ignore a field").
-- **Long reports.** A comment that would pass GitHub's size limit loses its collapsed blocks first and is then cut at a line, with a note. Regressions and overrides stay in. `--out json` has everything.
+- **Long reports.** A comment that would pass GitHub's size limit loses its collapsed blocks first and is then cut at a line, with a note. The regression and override sections stay in, shortened if they have to be. `--out json` has everything.
 - **Coverage.** A collapsed block lists the changed lines that no journey ran. It never fails the job (see the README, "Coverage").
 - **Base and PR refs.** On `pull_request`, the checkout is GitHub's merge commit (the PR merged into the target branch). The base is the target branch's tip, and the candidate is that merge result. The rehearsal therefore shows what merging this PR would change.
 - **When the engine can't run** (exit 2 or 3), the comment says so and shows the last lines of its error output, instead of leaving an older comment in place.
