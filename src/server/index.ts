@@ -24,6 +24,7 @@ import { pathToFileURL } from 'node:url';
 import { rehearse, BuildFailedError, type RehearseOutcome } from '../engine/rehearse.js';
 import { resolveRepoPath } from '../engine/demo/shopflow-repo.js';
 import { EngineError } from '../engine/errors.js';
+import { cleanUpOnSignal } from '../engine/execution/cleanup.js';
 import { parseAdvisorSpec } from '../engine/advisor/ollama.js';
 import { validateExpectedChanges } from '../engine/comparison/declarations.js';
 import type {
@@ -230,6 +231,7 @@ export function createApiServer() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 3001);
+  cleanUpOnSignal();
   createApiServer().listen(port, '127.0.0.1', () => {
     console.log(`Change Rehearsal engine API on http://127.0.0.1:${port}`);
   });

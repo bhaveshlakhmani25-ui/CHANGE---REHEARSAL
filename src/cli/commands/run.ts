@@ -28,6 +28,7 @@ import { rehearse, BuildFailedError } from "../../engine/rehearse.js";
 import { readExpectedChanges } from "../../engine/comparison/declarations.js";
 import { parseAdvisorSpec } from "../../engine/advisor/ollama.js";
 import { EngineError } from "../../engine/errors.js";
+import { cleanUpOnSignal } from "../../engine/execution/cleanup.js";
 import { resolveRepoPath } from "../../engine/demo/shopflow-repo.js";
 
 
@@ -235,6 +236,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
 
 /** Run the engine in this process. Progress goes to stderr so stdout carries only the report. */
 async function runLocal(opts: RunOptions, expectedChanges?: ExpectedChange[]): Promise<number> {
+  cleanUpOnSignal();
   const advisor = parseAdvisorSpec(advisorSpec(opts) ?? "");
   try {
     const { report } = await rehearse(
