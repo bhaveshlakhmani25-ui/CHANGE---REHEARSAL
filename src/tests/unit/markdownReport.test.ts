@@ -152,6 +152,54 @@ describe('renderMarkdownReport', () => {
     expect(renderMarkdownReport(report())).not.toContain('<details>');
   });
 
+  const coverage = {
+    journeys: [{ journey_id: 'j|1', touches_change: true }, { journey_id: 'j|2', touches_change: false }],
+    unexercised: [{ file: 'src/<b>|x.js', lines: [3, 4, 5, 9] }],
+    unreliable_files: [] as string[],
+  };
+  const LIMITS = [/Node services/, /transpiled or bundled/, /worker threads and cluster workers/, /after a response .* next journey/];
+
+  it('lists the changed lines no journey ran, and the limits, in a collapsed block', () => {
+    const md = renderMarkdownReport(report((r) => (r.coverage = coverage)));
+    const block = md.slice(md.indexOf('<details>'), md.indexOf('</details>'));
+    expect(block).toContain('<summary>Changed lines no journey ran (4)</summary>');
+    expect(block).toContain('- src/&lt;b&gt;\\|x.js: 3–5, 9');
+    expect(block).toContain('Ran changed lines: j\\|1');
+    expect(block).toContain('Did not run a changed line: j\\|2');
+    for (const limit of LIMITS) expect(block).toMatch(limit);
+  });
+
+  it('does not claim that a journey misses the change when a file could not be mapped', () => {
+    const md = renderMarkdownReport(
+      report((r) => (r.coverage = { ...coverage, unexercised: [], unreliable_files: ['src/<i>.ts'] })),
+    );
+    expect(md).toContain('<summary>Coverage incomplete</summary>');
+    expect(md).toContain('- src/&lt;i&gt;.ts');
+    expect(md).toContain('Ran changed lines: j\\|1');
+    expect(md).not.toMatch(/did not run|no journey ran|j\\\|2/i);
+  });
+
+  it('says why coverage is unavailable and claims nothing else', () => {
+    const md = renderMarkdownReport(
+      report((r) => (r.coverage = { journeys: [], unexercised: [], unreliable_files: [], unavailable: 'no <answer>' })),
+    );
+    expect(md).toContain('<summary>Coverage unavailable</summary>');
+    expect(md).toContain('no &lt;answer&gt;');
+    expect(md).not.toMatch(/changed line/i);
+  });
+
+  it('caps a long coverage list', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        const lines = Array.from({ length: 30 }, (_, i) => i * 2 + 1);
+        r.coverage = { ...coverage, unexercised: Array.from({ length: 60 }, (_, i) => ({ file: `f${i}.js`, lines })) };
+      }),
+    );
+    expect(md).toContain('- f0.js: 1, 3, 5, 7, 9, 11, 13, 15, …and 22 more');
+    expect(md).toContain('- …and 10 more');
+    expect(md).not.toContain('f50.js');
+  });
+
   it('shows the note of a potentially affected journey', () => {
     const md = renderMarkdownReport(
       report((r) => {

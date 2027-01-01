@@ -7,6 +7,8 @@ import type { BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } fro
 const MAX_CELL = 120;
 const MAX_FIELDS = 8;
 const MAX_NOISE = 50; // a noisy field in a long list must not push the report past GitHub's comment limit
+const MAX_COVERAGE = 50; // files or journeys per list, for the same reason
+const MAX_RANGES = 8;
 const ABSENT = "(absent)";
 
 const VERDICT_LABEL: Record<FinalVerdict, string> = {
@@ -102,6 +104,58 @@ function noiseBlock(report: RehearsalReport): string[] {
   return [...lines, "</details>"];
 }
 
+/** [3, 4, 5, 9] → "3–5, 9" */
+function lineRanges(lines: number[]): string {
+  const ranges: [number, number][] = [];
+  for (const line of lines) {
+    const last = ranges.at(-1);
+    if (last && line === last[1] + 1) last[1] = line;
+    else ranges.push([line, line]);
+  }
+  return capped(ranges.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`)), MAX_RANGES).join(", ");
+}
+
+const capped = (items: string[], max: number): string[] =>
+  items.length > max ? [...items.slice(0, max), `…and ${items.length - max} more`] : items;
+
+/** Collapsed block: which changed lines the journeys ran, and what that cannot show. */
+function coverageBlock(report: RehearsalReport): string[] {
+  const c = report.coverage;
+  if (!c) return [];
+  const missed = c.unexercised.reduce((n, u) => n + u.lines.length, 0);
+  const title = c.unavailable
+    ? "Coverage unavailable"
+    : missed
+      ? `Changed lines no journey ran (${missed})`
+      : c.unreliable_files.length
+        ? "Coverage incomplete"
+        : "No unexercised changed lines found";
+  const lines = ["", "<details>", `<summary>${title}</summary>`, ""];
+  const list = (items: string[]) => lines.push(...capped(items, MAX_COVERAGE).map((item) => `- ${item}`), "");
+  const journeys = (touches: boolean) =>
+    c.journeys
+      .filter((j) => j.touches_change === touches)
+      .map((j) => mdCell(report.behavioral_diff_rows.find((r) => r.journey_id === j.journey_id)?.journey_name ?? j.journey_id));
+
+  if (c.unavailable) lines.push(`Coverage could not be collected: ${mdCell(c.unavailable)}.`, "");
+  if (missed) list(c.unexercised.map((u) => `${mdCell(u.file)}: ${lineRanges(u.lines)}`));
+  if (c.unreliable_files.length) {
+    lines.push("Coverage of these files could not be mapped to their lines, so a journey may use them without being listed:", "");
+    list(c.unreliable_files.map(mdCell));
+  }
+  const ran = journeys(true);
+  if (ran.length) lines.push(`Ran changed lines: ${capped(ran, MAX_COVERAGE).join(", ")}`, "");
+  // An unmapped file may hold the lines a journey did run.
+  const didNotRun = c.unreliable_files.length ? [] : journeys(false);
+  if (didNotRun.length) lines.push(`Did not run a changed line: ${capped(didNotRun, MAX_COVERAGE).join(", ")}`, "");
+  return [
+    ...lines,
+    "Limits: coverage works for JavaScript and TypeScript in Node services only. It cannot map transpiled or bundled code and does not see worker threads and cluster workers. Work a service does after a response is sent can be counted for the next journey.",
+    "",
+    "</details>",
+  ];
+}
+
 export function renderMarkdownReport(report: RehearsalReport): string {
   const s = report.summary;
   const rows = report.behavioral_diff_rows;
@@ -146,6 +200,7 @@ export function renderMarkdownReport(report: RehearsalReport): string {
 
   out.push(
     ...noiseBlock(report),
+    ...coverageBlock(report),
     "",
     `<sub>${mdCell(report.change.base_ref)} → ${mdCell(report.change.candidate_ref)} · ${mdCell(report.change.diff_summary)}</sub>`,
     "",
