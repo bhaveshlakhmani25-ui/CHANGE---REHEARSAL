@@ -1,5 +1,5 @@
 /** `run --local`: the engine runs in-process, with no API server (the CI path). */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
@@ -9,6 +9,7 @@ import { runCommand } from '../../cli/commands/run.js';
 import { createApiServer } from '../../server/index.js';
 import { EXIT } from '../../cli/utils/exitCodes.js';
 import { SHOPFLOW_REPORT } from '../mocks/engineMock.js';
+import { fakeOllama } from '../mocks/fakeOllama.js';
 
 let out: string[];
 let err: string[];
@@ -95,6 +96,33 @@ describe('run --out table', () => {
   it('says nothing about coverage when it was collected', async () => {
     await run('refactor/route-helpers', 'table');
     expect(err.join('\n')).not.toContain('Coverage');
+  });
+});
+
+describe('run --advisor', () => {
+  const cachePr = { repo: 'ShopFlow', base: 'main', candidate: 'feature/product-cache', requirement: 'Cache reads', out: 'json' as const };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['flag', 'variable'])('asks the model named by the %s, and keeps the exit code', async (source) => {
+    const fake = await fakeOllama(() => 500);
+    vi.stubEnv('OLLAMA_HOST', fake.host);
+    if (source === 'variable') vi.stubEnv('CHANGE_REHEARSAL_ADVISOR', 'ollama:m:1');
+    try {
+      const advisor = source === 'flag' ? { advisor: 'ollama:m:1' } : {};
+      expect(await runCommand({ ...cachePr, local: true, ...advisor })).toBe(EXIT.REGRESSIONS);
+    } finally {
+      await fake.close();
+    }
+    expect(fake.requests.map((r) => r.model)).toEqual(['m:1']);
+    expect(out.join('\n')).toContain('"unavailable": "Ollama answered HTTP 500"');
+  });
+
+  it.each([
+    ['a bad format', { local: true, advisor: 'gpt' }],
+    ['no --local', { local: false, advisor: 'ollama:m', apiUrl: 'http://127.0.0.1:1' }],
+  ])('exits 3 before starting anything with %s', async (_name, opts) => {
+    expect(await runCommand({ ...cachePr, ...opts })).toBe(EXIT.INVALID_CONFIG);
+    expect(err.join('\n')).not.toContain('loading_repository');
   });
 });
 

@@ -26,6 +26,7 @@ import { fetchReport } from "../utils/apiClient.js";
 import { renderMarkdownReport } from "../views/MarkdownReport.js";
 import { rehearse, BuildFailedError } from "../../engine/rehearse.js";
 import { readExpectedChanges } from "../../engine/comparison/declarations.js";
+import { parseAdvisorSpec } from "../../engine/advisor/ollama.js";
 import { EngineError } from "../../engine/errors.js";
 import { resolveRepoPath } from "../../engine/demo/shopflow-repo.js";
 
@@ -50,6 +51,8 @@ export interface RunOptions {
   local?: boolean;
   /** JSON file of expected changes, used instead of the PR's own .change-rehearsal/expected.json. */
   expect?: string;
+  /** ollama:<model>, a local model that adds notes to unclear rows. Only with `local`. */
+  advisor?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -60,6 +63,10 @@ export interface ValidationResult {
   valid: boolean;
   errors: string[];
 }
+
+/** The advisor of a local run: --advisor, else the variable. A server run uses the server's own variable. */
+const advisorSpec = (opts: RunOptions): string | undefined =>
+  opts.advisor ?? (opts.local ? process.env["CHANGE_REHEARSAL_ADVISOR"] || undefined : undefined);
 
 export function validateRunOptions(opts: RunOptions): ValidationResult {
   const errors: string[] = [];
@@ -85,6 +92,14 @@ export function validateRunOptions(opts: RunOptions): ValidationResult {
 
   if (opts.expect !== undefined && opts.expect.trim() === "") {
     errors.push("--expect needs the path of a JSON file with expected changes.");
+  }
+
+  const advisor = advisorSpec(opts);
+  if (advisor !== undefined && !parseAdvisorSpec(advisor)) {
+    errors.push(`${opts.advisor !== undefined ? "--advisor" : "CHANGE_REHEARSAL_ADVISOR"} must look like ollama:<model>.`);
+  }
+  if (opts.advisor !== undefined && !opts.local) {
+    errors.push("--advisor only works with --local. For a server run, set CHANGE_REHEARSAL_ADVISOR on the server.");
   }
 
   return { valid: errors.length === 0, errors };
@@ -220,6 +235,7 @@ export async function runCommand(opts: RunOptions): Promise<number> {
 
 /** Run the engine in this process. Progress goes to stderr so stdout carries only the report. */
 async function runLocal(opts: RunOptions, expectedChanges?: ExpectedChange[]): Promise<number> {
+  const advisor = parseAdvisorSpec(advisorSpec(opts) ?? "");
   try {
     const { report } = await rehearse(
       {
@@ -228,6 +244,7 @@ async function runLocal(opts: RunOptions, expectedChanges?: ExpectedChange[]): P
         candidateRef: opts.candidate.trim(),
         ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),
         ...(expectedChanges ? { expectedChanges } : {}),
+        ...(advisor ? { advisor } : {}),
         runId: `CR-LOCAL-${Date.now()}`,
       },
       (p) => console.error(chalk.dim(`· ${p.phase}`)),
@@ -278,6 +295,7 @@ export function registerRunCommand(program: Command): void {
     .option("--requirement <text>", "Free-text developer intent / requirement")
     .option("--pr <number>", "GitHub PR number (optional)")
     .option("--expect <file>", "JSON file of expected changes, instead of .change-rehearsal/expected.json in the candidate")
+    .option("--advisor <spec>", "Local model that adds notes to unclear rows, as ollama:<model>; never changes a verdict (needs --local)")
     .option("--out <format>", "Output format: table (default) | json | markdown", "table")
     .option("--api-url <url>", "Override the engine API base URL")
     .option("--local", "Run the engine in-process (no API server needed; for CI)")
