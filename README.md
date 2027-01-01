@@ -44,8 +44,8 @@ Change Rehearsal is built to surface the second sentence, not the first.
 | Verdict | Meaning |
 |---|---|
 | **Preserved** | Both builds behave the same. |
-| **Intentional change** | Behavior moved, and the stated intent says it should. |
-| **Regression** | Behavior moved and nothing in the intent explains it. |
+| **Intentional change** | Behavior moved, and the PR [declared](#declare-expected-changes) every difference. |
+| **Regression** | A protected behavior moved, and the PR did not declare it. |
 | **Potentially affected** | The change touches this path, but no scenario proved it either way. |
 | **Not exercised** | No scenario reached it — a coverage gap, reported out loud. |
 
@@ -57,6 +57,17 @@ Some responses change even when the code does not. To find them, the engine runs
 - These are always reported: HTTP status changes, added or removed fields, type changes, list length changes and pure reorders. A body that is not JSON is never set aside either.
 - If the field set aside is a protected one, the journey is **potentially affected**, not preserved. A regression on another protected field is still a regression.
 - The second run needs `service.seedPath`, which resets base to the same starting state. Without it the noise pass is skipped, and the Markdown and JSON reports say why.
+
+### Coverage
+
+The Markdown and JSON reports also list the changed lines that no journey ran. Use it to see what the rehearsal did not test. It never changes a verdict or the exit code.
+
+- **Node services only**, and only JavaScript and TypeScript files. Test files are left out.
+- **Transpiled or bundled code can't be mapped** to its source lines. Files known to be affected are listed as not mapped.
+- **Worker threads aren't seen.**
+- **Work done after a response** can be counted for the next journey.
+
+If a service fails to start with coverage on, it is started once more without it. The run then has no coverage, and the report says why.
 
 ## Screenshots
 
@@ -81,7 +92,7 @@ Rehearsing `main` → `feature/product-cache` on the real engine gives one of ea
 
 - **Update Inventory Stock → Regression.** After setting stock to 1, baseline returns `stock: 1` but the candidate still serves the cached `stock: 3`. The protected behavior is contract-derived, so this is a regression.
 - **Price Change Visible → Potentially affected.** Same stale-cache bug, but the protected behavior is only inferred, so the engine won't call it a regression.
-- **Fetch Product Details → Intentional change.** The new `Cache-Control` header was declared as expected.
+- **Fetch Product Details → Intentional change.** The branch declares the new `Cache-Control` header in `.change-rehearsal/expected.json`.
 - **Add Item and Checkout → Preserved.**
 - **User Login → Not exercised.** No scenario covers it, and the report says so.
 
@@ -127,7 +138,24 @@ npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache
 npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local --out markdown
 ```
 
-`--local` runs the engine inside the CLI process. Progress goes to stderr and the report to stdout, so `> rehearsal.md` captures just the report. The exit code says what happened: `1` regression, `4` a journey the PR broke, `2` the engine couldn't run, `0` clean.
+`--local` runs the engine inside the CLI process. Progress goes to stderr and the report to stdout. To save only the report, use `npm run -s dev -- … > rehearsal.md`; without `-s`, npm prints its own lines into the file. The exit code says what happened: `1` regression, `4` a journey the PR broke, `2` the engine couldn't run, `0` clean.
+
+### Notes from a local model (optional)
+
+With [Ollama](https://ollama.com) running, a model can add a note to each regression and potentially affected journey:
+
+```bash
+npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local --out markdown \
+  --requirement "Add caching to Product API" --advisor ollama:<model>
+```
+
+- **It is never a verdict.** Notes are marked `advisor (not a verdict)` and don't change the verdicts, the summary or the exit code.
+- **It needs a stated intent:** `--requirement`, or a declared change that matched the journey. Without one the model is not asked.
+- **Notes can be missing.** An answer that doesn't quote the intent and the diff exactly is dropped. If Ollama can't be reached, the note says so.
+- **`--advisor` needs `--local`.** For a server, set `CHANGE_REHEARSAL_ADVISOR=ollama:<model>` where the server runs.
+- **Only Ollama is supported**, at `127.0.0.1:11434` unless `OLLAMA_HOST` is set. The code diff and the changed values are sent to that address, so keep it on your own machine.
+
+This has not been tried against a real Ollama yet, only against a fake one in the tests.
 
 ### Use it in CI
 
@@ -176,8 +204,61 @@ Add a `change-rehearsal.json` to your repository. The engine reads it **from the
 - **`service.start`** runs in a fresh git worktree for each side, with `PORT` set to a free port. **`seedPath`** (optional) is called with `seed` before each journey so both sides start from the same state. It also makes the second base run of the [noise pass](#noise) possible.
 - **Verdicts** come from deterministic rules; no LLM decides anything:
   - A difference on a protected behavior's `observable` field is a **regression** when the behavior's `confidence` is `contract_derived` or stronger. With `inferred` confidence it is only **potentially affected**.
-  - In a journey with no protected behavior linked, a step `expect` hint containing `intentional:` marks differences in that journey as expected.
+  - A difference the PR [declared](#declare-expected-changes) is expected. If every difference in a journey is declared, the journey is an **intentional change**.
+  - `--requirement` text and step `expect` hints never decide a verdict.
 - Requests are HTTP/JSON. Transport headers such as `Date` are ignored, and timestamps and UUIDs in bodies are normalized.
+
+### Declare expected changes
+
+When a PR changes behavior on purpose, list the changed fields in `.change-rehearsal/expected.json` and commit it with the PR:
+
+```json
+[
+  {
+    "journey": "product-details",
+    "path": "headers.cache-control",
+    "change": "added",
+    "reason": "product reads are now cacheable"
+  }
+]
+```
+
+- **`path`** is the exact field, without list positions: `body.items.price`, `headers.cache-control`, `status`. There are no wildcards.
+- **`change`** is `added`, `removed`, `changed` or `any`.
+- **`reason`** is required, and the report quotes it.
+- **`journey`** is a journey id from the base config. Leave it out to cover every journey.
+
+Differences you did not declare are judged as before, so an undeclared regression in the same journey is still a regression. A timeout or dropped connection cannot be declared.
+
+You can declare a change to a protected behavior. It then no longer fails the run, but the report lists it under "Intended, overriding protected behavior" with the behavior's id and your reason. Review those entries like code.
+
+To use another file instead of the one in the PR, pass `--expect` with an absolute path:
+
+```bash
+npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local \
+  --expect /path/to/expected.json --out markdown
+```
+
+It replaces the PR's file, it does not add to it. An invalid file stops the run with an error.
+
+**Remove entries once the PR is merged.** The file is read from every PR that contains it, so an entry left on the base branch also excuses later changes to that field.
+
+### Ignore a field
+
+If a field changes for reasons no PR controls, such as a value that rotates daily, add an `ignore` rule to `change-rehearsal.json`:
+
+```json
+"ignore": [
+  { "path": "headers.x-build-id", "reason": "changes with every build" }
+]
+```
+
+`path`, `reason` and the optional `journey` work as in a declared change.
+
+- Rules are read **only from the base ref**. A rule added in a PR does nothing until it is merged.
+- Ignored differences are still listed in the Markdown and JSON reports, with the suppressed noise.
+- If an ignored field is a protected one and it differs, the journey is **potentially affected**, not preserved.
+- The HTTP status cannot be ignored.
 
 ### Draft the config with `init`
 
@@ -209,7 +290,7 @@ src/            Core engine, API server and CLI (TypeScript)
   shared/         contracts.ts — the single source of truth for payload types
 integration/    JSON-schema contracts (input, report, error, rehearsal result) + fixtures + E2E smoke test
 web/            React 19 + Vite UI, strictly typed against src/shared/contracts.ts
-examples/       ShopFlow demo service (baseline + two candidate branches)
+examples/       ShopFlow demo service (baseline + three candidate branches)
 docs/           PRD, technical architecture, schema & behavior model, demo plan
 bob_sessions/   Exported IBM Bob session screenshots for each contributor's work
 ```
@@ -225,11 +306,11 @@ What works today:
 - **A local engine API** (`npm run server`) that the CLI and the web UI both use.
 - **CI-ready CLI.** `--local` runs without a server, `--out markdown` writes a PR-comment-ready report with the changed fields (base → PR), and exit codes fail the job on regressions (`1`) or on journeys the PR broke (`4`).
 - **The full UI flow on live data:** submit → progress → behavioral diff → journey replay → evidence capsule → developer actions.
-- Engine tests (633) including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
+- Engine tests including real ShopFlow rehearsals, web tests (139), and the integration contract checks.
 
 Known limitations:
 - **The engine runs on your machine.** Services start as local processes, not in isolated containers, so only rehearse repositories you trust. The public Vercel site still uses the simulated demo.
-- **Only HTTP/JSON services, with journeys you declare.** There is no automatic impact analysis or scenario generation yet.
+- **Only HTTP/JSON services, with journeys you declare.** Coverage shows which changed lines they missed, but nothing picks or writes the missing journeys for you.
 - **Fix generation is a placeholder.** "Generate fix" returns a canned proposal; it never edits files.
 - **The noise pass uses only two base runs.** A field that varies half the time is caught about half the time, so some noise can still show up as a difference.
 - **Timestamps and IDs can hide a real change.** ISO 8601 timestamps and UUIDs inside response bodies are masked before comparison, so a change to such a value is not seen.
@@ -240,7 +321,7 @@ Out of scope: performance and I/O regressions, security, non-HTTP side effects, 
 What's next:
 1. Hosted runs in a sandboxed microVM, so the website can rehearse a GitHub repo.
 2. A packaged GitHub Action and an npm release (today the [CI workflow](docs/ci.md) runs the CLI from a clone of this repo).
-3. Static and coverage-based impact analysis, and an LLM intent judge that is measured on labelled diffs before it is trusted.
+3. Static impact analysis, and measuring the local model's notes on labelled diffs before they are trusted with more.
 
 ## Built with IBM Bob
 
