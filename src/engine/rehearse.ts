@@ -23,11 +23,11 @@ import { RehearsalExecutor } from './execution/executor.js';
 import { HttpAdapter } from './execution/http-adapter.js';
 import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
-import { compareAll } from './comparison/comparator.js';
+import { compareAll, violatedBehaviors } from './comparison/comparator.js';
 import { checkExpectedChanges, declares, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
 import { contractPath } from './comparison/matching.js';
 import { learnNoise, type NoiseMap } from './comparison/noise.js';
-import type { BehavioralDifferenceRecord } from './comparison/model.js';
+import type { BehavioralDifferenceRecord, StepComparisonResult } from './comparison/model.js';
 import {
   changedLines,
   createCoverageCollector,
@@ -309,7 +309,7 @@ export async function rehearse(
       const diff = comparison.differences.find((d) => d.differenceId === regression.behavioral_difference_id);
       const undeclared = (diff?.stepResults ?? []).map((s) => ({
         sequence: s.sequence,
-        fields: s.fieldDiffs.filter((f) => !diff?.declarations?.some((e) => declares(e, diff.journeyId, f))),
+        fields: undeclaredFields(diff!, s),
       }));
       // Ties go to the later step, where journeys assert.
       const widest = undeclared.reduce((best, s) => (s.fields.length >= best.fields.length ? s : best), { sequence: 0, fields: [] });
@@ -428,6 +428,9 @@ function describeStep(step: ScenarioPlan['steps'][number]): string {
   return `${String(input['method'] ?? 'GET')} ${String(input['path'] ?? '')}`;
 }
 
+const undeclaredFields = (diff: BehavioralDifferenceRecord, step: StepComparisonResult) =>
+  step.fieldDiffs.filter((f) => !diff.declarations?.some((e) => declares(e, diff.journeyId, f)));
+
 function toReplay(
   runId: string,
   journey: BehaviorJourney,
@@ -437,12 +440,9 @@ function toReplay(
   behaviors: BehaviorProtectedBehavior[],
 ): JourneyReplayDetail {
   const overall = mapVerdict(diff.verdict);
-  // A step only carries the regression if it touches a protected field; other diffs in the journey are context.
-  const protectedFields = behaviors
-    .filter((b) => b.relatedJourneyIds.includes(journey.id))
-    .map((b) => b.observable.toLowerCase());
-  const touchesProtected = (field: string) =>
-    field.toLowerCase().split(/[.[\]]+/).some((seg) => protectedFields.includes(seg));
+  // A step only carries the regression if its undeclared fields violate a behavior; other diffs in the journey are context.
+  const isRegression = (step: StepComparisonResult) =>
+    violatedBehaviors(behaviors, plan, [{ ...step, fieldDiffs: undeclaredFields(diff, step) }]).length > 0;
   const steps: ReplayStepResult[] = [...plan.steps]
     .sort((a, b) => a.sequence - b.sequence)
     .map((step) => {
@@ -458,7 +458,7 @@ function toReplay(
         candidate_result: toObservation('candidate', paired.candidate.steps.find((s) => s.sequence === step.sequence)),
         verdict: !changed
           ? 'preserved'
-          : overall === 'regression' && !cmp!.fieldDiffs.some((f) => touchesProtected(f.field))
+          : overall === 'regression' && !isRegression(cmp!)
             ? 'potentially_affected'
             : overall,
         confidence_source: diff.confidence,

@@ -156,6 +156,17 @@ describe('real ShopFlow rehearsal', () => {
     expect(evidence.candidate_observation.raw_output).toContain('"stock":3');
   }, 60_000);
 
+  it('does not call a step a regression for a protected field that was declared there', async () => {
+    const declared = [{ path: 'body.stock', change: 'removed', reason: 'writes no longer echo the stock' }];
+    const { report, replays } = await rehearseDeclaring(JSON.stringify(declared), {}, (source) =>
+      source.replace('{ ok: true, id, stock: product.stock }', '{ ok: true, id }'),
+    );
+    expect(report.summary).toMatchObject({ regressions: 1, declared_overrides: 1 });
+    expect(replays['inventory-visibility-after-update'].steps.map((s) => s.verdict)).toEqual([
+      'preserved', 'potentially_affected', 'potentially_affected', 'regression',
+    ]);
+  }, 60_000);
+
   it('uses explicit declarations instead of the file of the PR, even when there are none', async () => {
     const { report } = await rehearseDeclaring(JSON.stringify(everything), { expectedChanges: [] });
     expect(report.summary).toMatchObject({ regressions: 1, intentional_changes: 0 });

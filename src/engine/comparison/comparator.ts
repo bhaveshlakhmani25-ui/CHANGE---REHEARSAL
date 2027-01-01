@@ -454,7 +454,7 @@ export function compareAll(inputs: ComparisonInput[]): ComparisonResultSet {
  * This is deliberately simple and conservative: only behaviors that mention the
  * changed fields can trigger a REGRESSION verdict.
  */
-function violatedBehaviors(
+export function violatedBehaviors(
   behaviors: BehaviorProtectedBehavior[],
   plan: ScenarioPlan,
   stepResults: StepComparisonResult[],
