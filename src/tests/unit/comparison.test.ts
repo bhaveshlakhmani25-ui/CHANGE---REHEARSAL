@@ -459,6 +459,18 @@ describe('3. Declared expected change → INTENTIONAL_CHANGE', () => {
     expect(r.detail).not.toContain('body.stock');
   });
 
+  it('finds a violation behind a related difference that is none', () => {
+    const base = { a: { stock: null }, b: { stock: 1 } };
+    const pr = { a: {}, b: { stock: 3 } };
+    const unchanged = makeBehavior('Stock', 'stock', 'unchanged', 'contract_derived');
+    for (const behavior of [freshness, unchanged]) {
+      expect(compare(base, pr, [], [behavior]).verdict).toBe('REGRESSION');
+      expect(compare(base, pr, [declare('body.a.stock', 'any'), declare('body.b.stock')], [behavior]).overridesProtectedBehavior).toBe(behavior.id);
+      // null and absent are different values.
+      expect(compare({ stock: null }, {}, [], [behavior]).verdict).toBe('REGRESSION');
+    }
+  });
+
   it('cannot declare a missing step', () => {
     const r = compareScenario({
       pairedResult: makePaired(

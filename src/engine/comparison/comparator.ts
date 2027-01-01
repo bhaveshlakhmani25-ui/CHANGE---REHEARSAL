@@ -525,7 +525,7 @@ function suppressedProtectedPaths(
  */
 function isBehaviorViolated(
   behavior: BehaviorProtectedBehavior,
-  diffs: Array<{ field: string; baselineValue: unknown; candidateValue: unknown }>,
+  diffs: ObservationFieldDiff[],
 ): boolean {
   const observableLower = behavior.observable.toLowerCase();
   const expectedOutcomeLower = behavior.expectedOutcome.toLowerCase();
@@ -547,11 +547,14 @@ function isBehaviorViolated(
 
     // The field is relevant to this behavior.
     // Now check whether the candidate value violates the expected outcome.
-    return isCandidateInconsistentWithExpected(
-      behavior,
-      diff.baselineValue,
-      diff.candidateValue,
-    );
+    // An absent side is stored as null, so added and removed always count, even against a real null.
+    if (
+      diff.kind === 'added' ||
+      diff.kind === 'removed' ||
+      isCandidateInconsistentWithExpected(behavior, diff.baselineValue, diff.candidateValue)
+    ) {
+      return true;
+    }
   }
 
   return false;
