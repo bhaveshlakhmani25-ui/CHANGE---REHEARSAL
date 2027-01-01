@@ -2,7 +2,7 @@
  * Markdown report for PR comments and GitHub job summaries.
  * Pure: report in, Markdown string out. Most urgent sections first; empty sections are omitted.
  */
-import { overriddenBehaviors, reportNotices } from "../utils/formatters.js";
+import { needsReview, overriddenBehaviors, reportNotices } from "../utils/formatters.js";
 import type { AdvisorAnswer, BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
 
 const MAX_CELL = 120;
@@ -209,7 +209,8 @@ export function renderMarkdownReport(report: RehearsalReport): string {
   ].join(" · ");
 
   // The engine labels a PR-side crash build_failed; say what actually happened.
-  const headline = broken.length ? "Broken by this PR" : VERDICT_LABEL[s.verdict];
+  const verdict = s.verdict === "ready_to_merge" && needsReview(rows) ? "review_required" : s.verdict;
+  const headline = broken.length ? "Broken by this PR" : VERDICT_LABEL[verdict];
   const out = [`## Change Rehearsal: ${headline}`, "", counts];
   for (const notice of reportNotices(report)) out.push("", mdEscape(notice));
   const section = (title: string, lines: string[]) => {

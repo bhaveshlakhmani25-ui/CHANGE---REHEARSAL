@@ -7,7 +7,7 @@
 import chalk from "chalk";
 import Table from "cli-table3";
 import type { BehavioralDiffRow, ReportSummary } from "../../shared/contracts.js";
-import { verdictSymbol, verdictLabel, confidenceLabel, overriddenBehaviors, header, divider } from "../utils/formatters.js";
+import { verdictSymbol, verdictLabel, confidenceLabel, needsReview, overriddenBehaviors, header, divider } from "../utils/formatters.js";
 
 export function renderBehavioralDiffTable(
   rows: BehavioralDiffRow[],
@@ -59,6 +59,7 @@ export function renderBehavioralDiffTable(
   }
 
   console.log(table.toString());
+  for (const row of rows) if (row.note) console.log(chalk.yellow(`  ${row.journey_name}: ${row.note}`));
   for (const row of rows.filter((r) => r.declarations)) {
     const override = overriddenBehaviors(row).join(", ");
     console.log(`  ${row.journey_name}${override ? chalk.yellow(`: intended: overrides protected behavior ${override}`) : ""}`);
@@ -68,10 +69,10 @@ export function renderBehavioralDiffTable(
     }
   }
   console.log();
-  renderSummary(summary);
+  renderSummary(summary, needsReview(rows));
 }
 
-function renderSummary(summary: ReportSummary): void {
+function renderSummary(summary: ReportSummary, review: boolean): void {
   console.log(header("Summary"));
   console.log(divider(40));
   console.log(
@@ -90,10 +91,14 @@ function renderSummary(summary: ReportSummary): void {
 
   const n = summary.declared_overrides ?? 0;
   const overrides = n > 0 ? chalk.yellow(` (${n} journey${n > 1 ? "s override" : " overrides"} protected behavior)`) : "";
+  const broken = summary.pr_broke ?? 0;
   if (summary.regressions > 0) {
     console.log(chalk.red.bold(`  ✗ ${summary.regressions} regression${summary.regressions > 1 ? "s" : ""} detected`) + overrides);
-  } else {
-    console.log(chalk.green.bold("  ✓ No regressions — ready to merge") + overrides);
+  } else if (!broken && (review || summary.verdict !== "ready_to_merge")) {
+    console.log(chalk.yellow.bold("  ? No regressions, but review required") + overrides);
+  } else if (!broken) {
+    console.log(chalk.green.bold("  ✓ No regressions — ready to merge"));
   }
+  if (broken) console.log(chalk.red.bold(`  ✗ ${broken} journey${broken > 1 ? "s" : ""} broken by this PR`) + (summary.regressions > 0 ? "" : overrides));
   console.log();
 }

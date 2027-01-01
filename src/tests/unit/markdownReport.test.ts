@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mdCell, renderMarkdownReport } from '../../cli/views/MarkdownReport.js';
 import { SHOPFLOW_REPORT } from '../mocks/engineMock.js';
-import type { RehearsalReport } from '../../shared/contracts.js';
+import type { BehavioralDiffRow, RehearsalReport } from '../../shared/contracts.js';
 
 const report = (patch: (r: RehearsalReport) => void = () => {}) => {
   const r = structuredClone(SHOPFLOW_REPORT) as RehearsalReport;
@@ -56,6 +56,21 @@ describe('renderMarkdownReport', () => {
     );
     expect(md.split('\n')[0]).toBe('## Change Rehearsal: Ready to merge');
     expect(md).not.toContain('###');
+  });
+
+  it.each([
+    ['a journey is potentially affected', { verdict: 'potentially_affected' }],
+    ['a protected behavior is overridden', { verdict: 'intentional_change', overrides_protected_behavior: 'pb-1' }],
+  ] as [string, Partial<BehavioralDiffRow>][])('asks for a review when %s', (_name, patch) => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.behavioral_diff_rows.forEach((row) => (row.verdict = 'preserved'));
+        Object.assign(r.behavioral_diff_rows[0], patch);
+        r.regressions = [];
+        r.summary = { ...r.summary, regressions: 0, verdict: 'ready_to_merge' };
+      }),
+    );
+    expect(md.split('\n')[0]).toBe('## Change Rehearsal: Review required');
   });
 
   it('escapes journey values inside the regression table', () => {
