@@ -65,7 +65,7 @@ import type { PairedExecutionResult, ExecutionStatus } from '../execution/model.
 import type { ScenarioPlan } from '../scenario/model.js';
 import type { BehaviorProtectedBehavior, ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import { deterministicId } from '../behavior/ids.js';
-import { matchSteps } from './matching.js';
+import { contractPath, matchSteps } from './matching.js';
 import { splitNoise, type SuppressedDiff } from './noise.js';
 import type {
   BehavioralDifferenceRecord,
@@ -498,13 +498,15 @@ function unstableProtectedPaths(
   const linked = behaviorsLinkedTo(behaviors, plan);
   const isProtected = (s: SuppressedDiff) =>
     linked.some((b) => {
-      const observable = b.observable.toLowerCase();
-      const [container, ...rest] = s.path.split('.');
-      // "response body" names everything in the body; in "body.stock" the word "body" must not.
-      const whole = observable.split(/[^a-z0-9]+/).at(-1) === container;
+      // Same rule as for a regression, except that "body.stock" names one field:
+      // there the word "body" must not match every noisy body field.
+      const named = contractPath(b.observable.trim().toLowerCase());
+      if (!/^(body|headers)\.[\w.-]+$/.test(named)) return isBehaviorViolated(b, [s.diff]);
+      const path = s.path.toLowerCase();
       return (
-        s.diff.field.toLowerCase().includes(observable) ||
-        isBehaviorViolated(b, [{ ...s.diff, field: whole ? container : rest.join('.') }])
+        path.startsWith(named) ||
+        named.startsWith(`${path}.`) ||
+        path.split('.').includes(named.slice(named.lastIndexOf('.') + 1))
       );
     });
   return [...new Set(suppressed.filter(isProtected).map((s) => s.path))];

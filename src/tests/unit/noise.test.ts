@@ -72,7 +72,7 @@ describe('field diff kinds', () => {
 // Noise rules
 // ---------------------------------------------------------------------------
 
-type Step = { body?: unknown; status?: number; exec?: ExecutionStatus; id?: string };
+type Step = { body?: unknown; headers?: Record<string, string>; status?: number; exec?: ExecutionStatus; id?: string };
 
 function run(steps: Step[]): ScenarioExecutionResult {
   return {
@@ -83,7 +83,7 @@ function run(steps: Step[]): ScenarioExecutionResult {
         sequence: i + 1,
         status: s.exec ?? (status >= 400 ? 'failed' : 'passed'),
         durationMs: 0,
-        observations: [normalizeHttpObservation(status, {}, s.body ?? null, 's')],
+        observations: [normalizeHttpObservation(status, s.headers ?? {}, s.body ?? null, 's')],
       };
     }),
   } as ScenarioExecutionResult;
@@ -291,6 +291,28 @@ describe('comparator with noise', () => {
     for (const whole of ['body', 'http_response.body', 'response body']) {
       expect(compare(...noisy, [behavior(whole)]).verdict).toBe('POTENTIAL_DIFFERENCE');
     }
+  });
+
+  const price = (n: number) => body({ unit_price: n });
+  const requestId = (n: number): Step => ({ headers: { 'x-request-id': `r${n}` } });
+  it.each<[string, (n: number) => Step, string?]>([
+    ['body.unit_price', (n) => body([{ unit_price: n }])],
+    ['response body unit_price', price],
+    ['response headers: x-request-id', requestId],
+    ['body content', price],
+    ['product payload', price, 'The response body must not change'],
+    // A dotted path whose last name sits elsewhere, or is only the start of the field name.
+    ['body.stock', (n) => body({ product: { stock: n } })],
+    ['body.unit', price],
+  ])('what is a regression without noise is never preserved with it: %s', (observable, step, description) => {
+    const pb = [behavior(observable, description ? { description } : {})];
+    expect(compare(step(1), step(1), step(3), pb).verdict).toBe('REGRESSION');
+    expect(compare(step(1), step(2), step(3), pb)).toMatchObject({ verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE });
+  });
+
+  it('keeps other fields of the same object out of a dotted observable', () => {
+    const at = (n: number) => body({ items: [{ price: 1, at: n }] });
+    expect(compare(at(1), at(2), at(3), [behavior('body.items[0].price')]).verdict).toBe('PRESERVED');
   });
 
   it('recognises a dotted observable whose field name has several words', () => {
