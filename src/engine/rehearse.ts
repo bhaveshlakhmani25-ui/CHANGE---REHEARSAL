@@ -150,7 +150,9 @@ export async function rehearse(
     const config = await loadRehearsalConfig(trees.baseline.dir);
     const { journeys, behaviors } = toBehaviorModel(config);
     // Read before any service starts, so the PR's code cannot rewrite its declarations.
-    const expectedChanges = await loadExpectedChanges(input, trees.candidate.dir, new Set(journeys.map((j) => j.id)));
+    const { expectedChanges, stale } = await loadExpectedChanges(
+      input, trees.baseline.dir, trees.candidate.dir, new Set(journeys.map((j) => j.id)),
+    );
 
     onProgress({ phase: 'analyzing_impact' });
     onProgress({ phase: 'resolving_protected_behaviors' });
@@ -282,6 +284,7 @@ export async function rehearse(
           .catch(() => noCoverage(COVERAGE_NOT_MAPPED));
 
     report.noise_pass = noisePass;
+    if (stale > 0) report.stale_declarations = stale;
     const suppressed = comparison.differences.flatMap(toSuppressedNoise);
     if (suppressed.length > 0) report.suppressed_noise = suppressed;
     for (const row of report.behavioral_diff_rows) {
@@ -375,15 +378,33 @@ export async function addAdvisorNotes(
   }
 }
 
-/** Explicit declarations if given, else the PR's own file, else none. */
-async function loadExpectedChanges(input: RehearseInput, candidateDir: string, journeyIds: Set<string>): Promise<ExpectedChange[]> {
-  if (input.expectedChanges !== undefined) return checkExpectedChanges(input.expectedChanges, input.expectedChangesSource ?? 'expected changes', journeyIds);
+/**
+ * Explicit declarations if given, else the PR's own file, else none. Entries of the PR's file that base
+ * already has were declared by an earlier PR, so they are dropped and counted as `stale`.
+ */
+async function loadExpectedChanges(
+  input: RehearseInput,
+  baseDir: string,
+  candidateDir: string,
+  journeyIds: Set<string>,
+): Promise<{ expectedChanges: ExpectedChange[]; stale: number }> {
+  if (input.expectedChanges !== undefined) {
+    const source = input.expectedChangesSource ?? 'expected changes';
+    return { expectedChanges: checkExpectedChanges(input.expectedChanges, source, journeyIds), stale: 0 };
+  }
+  let declared: ExpectedChange[];
   try {
-    return await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE, journeyIds);
+    declared = await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE, journeyIds);
   } catch (err) {
-    if (err instanceof EngineError && (err.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return [];
+    if (err instanceof EngineError && (err.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return { expectedChanges: [], stale: 0 };
     throw err;
   }
+  // A missing or broken file on base is not this PR's fault, and has nothing to compare with.
+  const onBase = await readExpectedChanges(path.join(baseDir, EXPECTED_FILE), EXPECTED_FILE).catch(() => []);
+  const key = (e: ExpectedChange) => JSON.stringify([e.journey, e.path, e.change, e.reason]);
+  const merged = new Set(onBase.map(key));
+  const expectedChanges = declared.filter((e) => !merged.has(key(e)));
+  return { expectedChanges, stale: declared.length - expectedChanges.length };
 }
 
 /** Run every base journey again; each starts with the seed step, so only real noise differs. */

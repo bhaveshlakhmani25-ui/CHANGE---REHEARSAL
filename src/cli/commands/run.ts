@@ -19,7 +19,7 @@ import path from "node:path";
 import type { ExpectedChange, RehearsalReport, StartRehearsalRequest } from "../../shared/contracts.js";
 import { startRehearsal, ApiError } from "../utils/apiClient.js";
 import { EXIT, exitCodeForReport } from "../utils/exitCodes.js";
-import { header, divider } from "../utils/formatters.js";
+import { header, divider, reportNotices } from "../utils/formatters.js";
 import { runDashboard } from "../views/RehearsalDashboard.js";
 import { renderBehavioralDiffTable } from "../views/BehavioralDiffTable.js";
 import { fetchReport } from "../utils/apiClient.js";
@@ -265,6 +265,7 @@ function emitReport(report: RehearsalReport, opts: RunOptions): number {
   else if (opts.out === "markdown") console.log(renderMarkdownReport(report));
   else {
     renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
+    for (const notice of reportNotices(report)) console.log(chalk.yellow(`  ${notice}`));
     // The reason can be that a service only started on a second try.
     if (report.coverage?.unavailable) console.error(chalk.yellow(`Coverage unavailable: ${report.coverage.unavailable}`));
   }

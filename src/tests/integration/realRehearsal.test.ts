@@ -3,7 +3,7 @@
  * Starts both builds as real processes and compares their HTTP behavior.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { exitCodeForReport } from '../../cli/utils/exitCodes.js';
@@ -126,8 +126,10 @@ describe('real ShopFlow rehearsal', () => {
     expect(phases.at(-1)).toBe('completed');
   }, 60_000);
 
-  /** The ShopFlow cache PR, with `content` as its expected.json. */
-  const rehearseDeclaring = async (content: string, extra: Partial<RehearseInput> = {}, editServer = (source: string) => source) => {
+  /** The ShopFlow cache PR, with `content` as its expected.json, and `onBase` as the one already merged. */
+  const rehearseDeclaring = async (
+    content: string, extra: Partial<RehearseInput> = {}, editServer = (source: string) => source, onBase?: string,
+  ) => {
     const declaring = await buildShopFlowRepo();
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', declaring, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
@@ -137,6 +139,12 @@ describe('real ShopFlow rehearsal', () => {
     writeFileSync(server, editServer(readFileSync(server, 'utf8')));
     git('commit', '-qam', 'declare');
     git('checkout', '-q', SHOPFLOW_BRANCHES.base);
+    if (onBase !== undefined) {
+      mkdirSync(path.join(declaring, '.change-rehearsal'));
+      writeFileSync(path.join(declaring, '.change-rehearsal', 'expected.json'), onBase);
+      git('add', '.change-rehearsal');
+      git('commit', '-qm', 'declared earlier');
+    }
     return rehearse({
       repoPath: declaring, baseRef: SHOPFLOW_BRANCHES.base, candidateRef: SHOPFLOW_BRANCHES.regression, runId: 'CR-TEST-DECLARED', ...extra,
     });
@@ -150,6 +158,26 @@ describe('real ShopFlow rehearsal', () => {
       verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness',
       overrides_protected_behaviors: ['pb-inventory-freshness'], declarations: everything,
     });
+  }, 60_000);
+
+  it('drops declarations that are already on base, so they excuse no later PR', async () => {
+    // Same entry, other key order: what counts is what it declares.
+    const { path: p, change, reason } = everything[1];
+    const { report } = await rehearseDeclaring(JSON.stringify(everything), {}, undefined, JSON.stringify([{ reason, change, path: p }]));
+    expect(report.summary).toMatchObject({ regressions: 1 });
+    expect(report.summary.declared_overrides).toBeUndefined();
+    expect(report.stale_declarations).toBe(1);
+  }, 60_000);
+
+  it.each([
+    ['another reason on base', JSON.stringify(everything.map((e) => ({ ...e, reason: 'an earlier PR' }))), {}],
+    ['a base file that is not JSON', 'nope', {}],
+    ['a base file that is invalid', JSON.stringify([...everything, { path: '' }]), {}],
+    ['explicit declarations', JSON.stringify(everything), { expectedChanges: everything }],
+  ])('keeps the declarations with %s', async (_name, onBase, extra) => {
+    const { report } = await rehearseDeclaring(JSON.stringify(everything), extra, undefined, onBase);
+    expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
+    expect(report.stale_declarations).toBeUndefined();
   }, 60_000);
 
   it('shows only the undeclared fields as evidence of a regression', async () => {

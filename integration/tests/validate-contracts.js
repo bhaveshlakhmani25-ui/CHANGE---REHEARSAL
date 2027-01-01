@@ -334,6 +334,7 @@ const validReport = {
     }
   ],
   noise_pass: { ran: true },
+  stale_declarations: 1,
   coverage: {
     journeys: [{ journey_id: "jrn-002", touches_change: true }],
     unexercised: [{ file: "src/server.js", lines: [12, 13] }],

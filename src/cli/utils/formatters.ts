@@ -3,7 +3,16 @@
  * Wraps chalk so that tests can swap to a no-color mode easily.
  */
 import chalk from "chalk";
-import type { BehavioralDiffRow, Verdict, ConfidenceLevel, RunStatus, RehearsalPhase } from "../../shared/contracts.js";
+import type { BehavioralDiffRow, RehearsalReport, Verdict, ConfidenceLevel, RunStatus, RehearsalPhase } from "../../shared/contracts.js";
+
+/** What a reader must know about the run before trusting its verdicts. */
+export function reportNotices(report: RehearsalReport): string[] {
+  return [
+    ...(report.stale_declarations
+      ? [`Entries in .change-rehearsal/expected.json ignored because they are already on base: ${report.stale_declarations}.`]
+      : []),
+  ];
+}
 
 // ---------------------------------------------------------------------------
 // Verdict symbols and colors

@@ -155,6 +155,11 @@
         "skipped_reason": { "type": "string" }
       }
     },
+    "stale_declarations": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Entries of the PR's expected.json that were ignored because base already has them."
+    },
     "coverage": {
       "type": "object",
       "description": "Which changed lines the journeys ran. Never changes a verdict.",

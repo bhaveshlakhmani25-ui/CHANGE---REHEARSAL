@@ -9,6 +9,7 @@ import { runCommand } from '../../cli/commands/run.js';
 import { createApiServer } from '../../server/index.js';
 import { EXIT } from '../../cli/utils/exitCodes.js';
 import { SHOPFLOW_REPORT } from '../mocks/engineMock.js';
+import type { RehearsalReport } from '../../shared/contracts.js';
 import { fakeOllama } from '../mocks/fakeOllama.js';
 
 let out: string[];
@@ -74,9 +75,9 @@ describe('run --local', () => {
 });
 
 describe('run --out table', () => {
-  it('says on stderr why there is no coverage', async () => {
-    const report = structuredClone(SHOPFLOW_REPORT);
-    report.coverage = { journeys: [], unexercised: [], unreliable_files: [], unavailable: 'started again' };
+  /** The table output for the mock report, changed by `patch`, from a server. */
+  const table = async (patch: Partial<RehearsalReport>) => {
+    const report = { ...structuredClone(SHOPFLOW_REPORT), ...patch };
     const server = createServer((req, res) => {
       if (req.method === 'POST') return void res.writeHead(202).end('{"run_id":"r","status":"started","started_at":""}');
       res.end(JSON.stringify(req.url?.endsWith('/report') ? report : { run_id: 'r', status: 'completed', phase: 'completed', started_at: '' }));
@@ -89,8 +90,17 @@ describe('run --out table', () => {
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
     }
+  };
+
+  it('says on stderr why there is no coverage', async () => {
+    await table({ coverage: { journeys: [], unexercised: [], unreliable_files: [], unavailable: 'started again' } });
     expect(err.join('\n')).toContain('Coverage unavailable: started again');
     expect(out.join('\n')).not.toContain('started again');
+  });
+
+  it('says how many declarations were already on base', async () => {
+    await table({ stale_declarations: 1 });
+    expect(out.join('\n')).toContain('expected.json ignored because they are already on base: 1.');
   });
 
   it('says nothing about coverage when it was collected', async () => {

@@ -241,7 +241,7 @@ npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache
 
 It replaces the PR's file, it does not add to it. An invalid file stops the run with an error.
 
-**Remove entries once the PR is merged.** The file is read from every PR that contains it, so an entry left on the base branch also excuses later changes to that field.
+**An entry counts only in the PR that adds it.** Entries that are already in the base branch's file are ignored, and the report says how many, so an old entry does not excuse a later change to the same field. You can leave merged entries in the file or remove them. To declare the same change again in a later PR, give it a new `reason`. `--expect` is not compared with base.
 
 ### Ignore a field
 
