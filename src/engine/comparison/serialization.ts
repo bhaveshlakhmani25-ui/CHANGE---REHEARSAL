@@ -316,6 +316,13 @@ function normalizeDifferenceRecord(r: BehavioralDifferenceRecord): BehavioralDif
         return a.stepId.localeCompare(b.stepId);
       })
       .map(normalizeStepResult),
+    ...(r.suppressed !== undefined
+      ? { suppressed: r.suppressed.map((s) => ({ ...s, diff: normalizeFieldDiff(s.diff) })) }
+      : {}),
+    ...(r.declarations !== undefined ? { declarations: r.declarations } : {}),
+    ...(r.overridesProtectedBehavior !== undefined ? { overridesProtectedBehavior: r.overridesProtectedBehavior } : {}),
+    ...(r.overridesProtectedBehaviors !== undefined ? { overridesProtectedBehaviors: r.overridesProtectedBehaviors } : {}),
+    ...(r.note !== undefined ? { note: r.note } : {}),
     confidence: r.confidence,
     provenance: {
       confidence: r.provenance.confidence,
@@ -348,6 +355,8 @@ function normalizeFieldDiff(d: ObservationFieldDiff): ObservationFieldDiff {
     field: d.field,
     baselineValue: d.baselineValue,
     candidateValue: d.candidateValue,
+    ...(d.kind !== undefined ? { kind: d.kind } : {}),
+    ...(d.reordered ? { reordered: d.reordered } : {}),
   };
 }
 

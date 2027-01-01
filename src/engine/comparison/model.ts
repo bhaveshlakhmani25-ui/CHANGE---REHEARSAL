@@ -13,7 +13,7 @@
  *
  * Verdict semantics:
  *   PRESERVED           — baseline and candidate normalized observations are equivalent
- *   INTENTIONAL_CHANGE  — difference is explicitly expected per the scenario plan
+ *   INTENTIONAL_CHANGE  — every difference was declared as an expected change
  *   REGRESSION          — difference violates a protected behavior with
  *                         confirmed/test_derived/contract_derived evidence
  *   POTENTIAL_DIFFERENCE — difference was detected but cannot be confidently classified
@@ -24,8 +24,11 @@
  * Phase: R06
  */
 
+import type { IgnoreRule } from './declarations.js';
+import type { ExpectedChange, MatchedDeclaration } from '../../shared/contracts.js';
 import type { ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import type { ExecutionStatus } from '../execution/model.js';
+import type { NoiseMap, SuppressedDiff } from './noise.js';
 
 // Re-export for consumers that stay within the comparison domain.
 export type { ConfidenceLevel, BehaviorProvenance, ExecutionStatus };
@@ -45,7 +48,7 @@ export type { ConfidenceLevel, BehaviorProvenance, ExecutionStatus };
  */
 export type ComparisonVerdict =
   | 'PRESERVED'            // observations are equivalent
-  | 'INTENTIONAL_CHANGE'   // difference is explicitly expected
+  | 'INTENTIONAL_CHANGE'   // every difference was declared
   | 'REGRESSION'           // protected behavior violated with sufficient evidence
   | 'POTENTIAL_DIFFERENCE' // difference detected; classification uncertain
   | 'INCONCLUSIVE';        // insufficient execution evidence (infra failure)
@@ -67,6 +70,10 @@ export interface ObservationFieldDiff {
   baselineValue: unknown;
   /** The normalized value from candidate (null if missing) */
   candidateValue: unknown;
+  /** Absent to present is 'added', present to absent is 'removed'; a present null is not absent. */
+  kind?: 'added' | 'removed' | 'changed';
+  /** Below an array holding the same elements in another order. */
+  reordered?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +163,20 @@ export interface BehavioralDifferenceRecord {
   /** Step-level comparison results (one per matched step pair) */
   stepResults: StepComparisonResult[];
 
+  /** Diffs taken out of stepResults because noise explains them; absent when there are none. */
+  suppressed?: SuppressedDiff[];
+
+  /** Declared expected changes that cover a difference here, whatever the verdict; absent when none. */
+  declarations?: MatchedDeclaration[];
+
+  /** ID of the strongest protected behavior those declarations would otherwise have violated. */
+  overridesProtectedBehavior?: string;
+  /** IDs of all of them, strongest first. */
+  overridesProtectedBehaviors?: string[];
+
+  /** Why the verdict is not what the remaining diffs alone would give. */
+  note?: string;
+
   /**
    * Confidence level of the comparison result.
    * Carried over from the source protected behavior or scenario.
@@ -212,6 +233,12 @@ export interface ComparisonInput {
    * May be empty when the scenario has no directly linked behavior.
    */
   protectedBehaviors: import('../behavior/model.js').BehaviorProtectedBehavior[];
+  /** Fields base disagreed with itself on (learnNoise). Absent when base ran only once. */
+  noise?: NoiseMap;
+  /** Ignore rules of the base config. */
+  ignore?: IgnoreRule[];
+  /** Validated expected changes the PR declared. */
+  expectedChanges?: ExpectedChange[];
 }
 
 // ---------------------------------------------------------------------------

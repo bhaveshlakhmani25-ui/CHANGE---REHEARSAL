@@ -15,6 +15,21 @@
 // 4.1  POST /api/rehearsals
 // ---------------------------------------------------------------------------
 
+/** A difference the PR's author says is meant. */
+export interface ExpectedChange {
+  /** Journey id; absent means any journey. */
+  journey?: string;
+  /** Field path without array indexes, e.g. "headers.cache-control" */
+  path: string;
+  change: "added" | "removed" | "changed" | "any";
+  reason: string;
+}
+
+/** A declaration that matched, with the IDs of the protected behaviors it overrides (absent when none). */
+export interface MatchedDeclaration extends ExpectedChange {
+  overrides?: string[];
+}
+
 export interface StartRehearsalRequest {
   /** Absolute or relative path to the repository on disk */
   repo_path: string;
@@ -26,6 +41,8 @@ export interface StartRehearsalRequest {
   requirement?: string;
   /** Optional GitHub PR number */
   pr_number?: number;
+  /** Replaces the PR's own .change-rehearsal/expected.json, even if empty. */
+  expected_changes?: ExpectedChange[];
 }
 
 export interface StartRehearsalResponse {
@@ -148,6 +165,25 @@ export type Verdict =
   | "potentially_affected"
   | "not_exercised";
 
+/** A local model's note on a difference. It never changes a verdict. */
+export type AdvisorAnswer =
+  | {
+      suggestion: "likely_intended" | "needs_review";
+      /** Copied from the requirement or a declaration's reason. */
+      intent_quote: string;
+      field: string;
+      /** Copied from the code diff. */
+      diff_quote: string;
+    }
+  | { unavailable: string };
+
+/** A field that differs. base / candidate is undefined when the field is absent there. */
+export interface ChangedField {
+  path: string;
+  base: unknown;
+  candidate: unknown;
+}
+
 export interface BehavioralDiffRow {
   journey_id: string;
   journey_name: string;
@@ -160,6 +196,19 @@ export interface BehavioralDiffRow {
   scenario_id?: string;
   /** Null when verdict is not_exercised or potentially_affected */
   evidence_id?: string;
+  /** Base ran this journey, but the PR timed out / errored / was blocked on it. */
+  pr_broke?: true;
+  /** Why the verdict is not what the listed differences alone would give. */
+  note?: string;
+  /** Declared expected changes that cover a difference in this row, whatever its verdict. */
+  declarations?: MatchedDeclaration[];
+  /** Every difference left after noise and ignore rules; `overrides` lists the protected behaviors a declared one overrides. */
+  changed_fields?: (ChangedField & { declared?: true; overrides?: string[] })[];
+  /** ID of the strongest protected behavior those declarations override. */
+  overrides_protected_behavior?: string;
+  /** IDs of every protected behavior those declarations override, strongest first. */
+  overrides_protected_behaviors?: string[];
+  advisor?: AdvisorAnswer;
 }
 
 export interface Observation {
@@ -175,6 +224,8 @@ export interface RegressionEvidence {
   candidate_observation: Observation;
   reproduction_steps: string[];
   affected_files: string[];
+  /** The diverging step's differences, without suppressed noise and declared changes. */
+  changed_fields?: ChangedField[];
 }
 
 export interface Regression {
@@ -202,7 +253,36 @@ export interface ReportSummary {
   regressions: number;
   not_exercised: number;
   potentially_affected: number;
+  /** Journeys the PR broke (see BehavioralDiffRow.pr_broke); absent when none. */
+  pr_broke?: number;
+  /** Rows whose declarations override a protected behavior; absent when none. */
+  declared_overrides?: number;
   verdict: FinalVerdict;
+}
+
+/** A difference that does not count against the PR, listed with its values. */
+export interface SuppressedNoise {
+  journey_id: string;
+  /** 1-based, same as ReplayStepResult.sequence (the seed step, when there is one, is 1) */
+  step_index: number;
+  /** Field path without array indexes, e.g. "body.items.price" */
+  path: string;
+  kind: "added" | "removed" | "changed";
+  base_a: unknown;
+  /** An example value from the second base run; in a list it can come from another element. */
+  base_b?: unknown;
+  candidate: unknown;
+  reason: "base_unstable" | "ignore_rule";
+}
+
+/** Which changed JavaScript and TypeScript lines the journeys ran. A review pointer: it never changes a verdict. */
+export interface CoverageReport {
+  /** `touches_change: false` proves nothing while `unreliable_files` is not empty. */
+  journeys: { journey_id: string; touches_change: boolean }[];
+  /** PR-side line numbers; removed lines are listed under "<file> (removed)". */
+  unexercised: { file: string; lines: number[] }[];
+  /** Files whose coverage could not be mapped, so nothing is claimed about their lines. */
+  unreliable_files: string[];
 }
 
 export interface RehearsalReport {
@@ -215,6 +295,16 @@ export interface RehearsalReport {
   behavioral_diff_rows: BehavioralDiffRow[];
   regressions: Regression[];
   summary: ReportSummary;
+  /** Absent when nothing was suppressed. */
+  suppressed_noise?: SuppressedNoise[];
+  /** Whether base was run a second time to find noise; the reason also covers journeys a pass could not finish. */
+  noise_pass?: { ran: boolean; skipped_reason?: string };
+  /** Where the seed step failed, so journeys did not start from a known state; absent when it never did. */
+  seed_failure?: string;
+  /** Entries of the PR's expected.json that were ignored because base already has them; absent when none. */
+  stale_declarations?: number;
+  /** When `unavailable` gives a reason, the lists are empty and mean nothing. */
+  coverage?: CoverageReport & { unavailable?: string };
   capsule_ref?: {
     json_path: string;
     markdown_path: string;

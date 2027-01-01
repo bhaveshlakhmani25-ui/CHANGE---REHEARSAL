@@ -7,6 +7,7 @@
  */
 import { Command } from "commander";
 import { registerRunCommand } from "./commands/run.js";
+import { registerInitCommand } from "./commands/init.js";
 
 const program = new Command();
 
@@ -16,5 +17,6 @@ program
   .version("0.2.0");
 
 registerRunCommand(program);
+registerInitCommand(program);
 
-program.parse(process.argv);
+await program.parseAsync(process.argv);

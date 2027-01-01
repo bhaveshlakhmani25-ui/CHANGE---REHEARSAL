@@ -42,7 +42,8 @@
         "preserved": { "type": "integer", "minimum": 0 },
         "intentional_changes": { "type": "integer", "minimum": 0 },
         "regressions": { "type": "integer", "minimum": 0 },
-        "not_exercised": { "type": "integer", "minimum": 0 }
+        "not_exercised": { "type": "integer", "minimum": 0 },
+        "declared_overrides": { "type": "integer", "minimum": 1 }
       }
     },
     "behavioral_diff_rows": {
@@ -64,8 +65,160 @@
           },
           "is_regression": { "type": "boolean" },
           "regression_id": { "type": "string" },
-          "evidence_ref": { "type": "string" }
+          "evidence_ref": { "type": "string" },
+          "note": {
+            "type": "string",
+            "description": "Why the verdict is not what the listed differences alone would give."
+          },
+          "declarations": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Declared expected changes that cover a difference in this row, whatever its verdict.",
+            "items": {
+              "type": "object",
+              "required": ["path", "change", "reason"],
+              "additionalProperties": false,
+              "properties": {
+                "journey": { "type": "string", "minLength": 1 },
+                "path": { "type": "string", "minLength": 1 },
+                "change": { "type": "string", "enum": ["added", "removed", "changed", "any"] },
+                "reason": { "type": "string", "minLength": 1 },
+                "overrides": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "IDs of the protected behaviors this declaration overrides.",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          },
+          "changed_fields": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Every difference left after noise and ignore rules. base or candidate is missing when the field is absent there.",
+            "items": {
+              "type": "object",
+              "required": ["path"],
+              "additionalProperties": false,
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "base": {},
+                "candidate": {},
+                "declared": { "type": "boolean", "const": true },
+                "overrides": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "IDs of the protected behaviors this declared change overrides.",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          },
+          "overrides_protected_behavior": {
+            "type": "string",
+            "description": "ID of the strongest protected behavior those declarations override."
+          },
+          "overrides_protected_behaviors": {
+            "type": "array",
+            "minItems": 1,
+            "description": "IDs of every protected behavior those declarations override, strongest first.",
+            "items": { "type": "string" }
+          },
+          "advisor": {
+            "description": "A local model's note on the difference. Never changes a verdict.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["suggestion", "intent_quote", "field", "diff_quote"],
+                "additionalProperties": false,
+                "properties": {
+                  "suggestion": { "type": "string", "enum": ["likely_intended", "needs_review"] },
+                  "intent_quote": { "type": "string", "minLength": 1 },
+                  "field": { "type": "string", "minLength": 1 },
+                  "diff_quote": { "type": "string", "minLength": 1 }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["unavailable"],
+                "additionalProperties": false,
+                "properties": { "unavailable": { "type": "string", "minLength": 1 } }
+              }
+            ]
+          }
         }
+      }
+    },
+    "suppressed_noise": {
+      "type": "array",
+      "description": "Differences that do not count against the PR, listed with their values.",
+      "items": {
+        "type": "object",
+        "required": ["journey_id", "step_index", "path", "kind", "base_a", "candidate", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "journey_id": { "type": "string" },
+          "step_index": { "type": "integer", "minimum": 1 },
+          "path": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["added", "removed", "changed"] },
+          "base_a": {},
+          "base_b": {},
+          "candidate": {},
+          "reason": { "type": "string", "enum": ["base_unstable", "ignore_rule"] }
+        }
+      }
+    },
+    "noise_pass": {
+      "type": "object",
+      "required": ["ran"],
+      "additionalProperties": false,
+      "properties": {
+        "ran": { "type": "boolean" },
+        "skipped_reason": { "type": "string" }
+      }
+    },
+    "seed_failure": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Where the seed step failed, so journeys did not start from a known state."
+    },
+    "stale_declarations": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Entries of the PR's expected.json that were ignored because base already has them."
+    },
+    "coverage": {
+      "type": "object",
+      "description": "Which changed lines the journeys ran. Never changes a verdict.",
+      "required": ["journeys", "unexercised", "unreliable_files"],
+      "additionalProperties": false,
+      "properties": {
+        "journeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["journey_id", "touches_change"],
+            "additionalProperties": false,
+            "properties": {
+              "journey_id": { "type": "string" },
+              "touches_change": { "type": "boolean" }
+            }
+          }
+        },
+        "unexercised": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "lines"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+            }
+          }
+        },
+        "unreliable_files": { "type": "array", "items": { "type": "string" } },
+        "unavailable": { "type": "string", "description": "Why there is no coverage; the lists are then empty." }
       }
     },
     "capsule_ref": {
