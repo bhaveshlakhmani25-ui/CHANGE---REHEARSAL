@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -414,5 +414,14 @@ describe('summarizeCoverage', () => {
       unexercised: [{ file: 'server.mts', lines: [9] }, { file: 'server.mts (removed)', lines: [9] }],
       unreliable_files: [],
     });
+  });
+});
+
+describe('startService', () => {
+  it('stops what a command left running when it exits early', async () => {
+    await expect(startService(tmp, 'sleep 30 & echo $! > pid; exit 1', '/health', 5000)).rejects.toThrow('exited with code 1');
+    const pid = Number(await readFile(path.join(tmp, 'pid'), 'utf8'));
+    cleanups.push(() => { try { process.kill(pid); } catch { /* already stopped */ } });
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
   });
 });

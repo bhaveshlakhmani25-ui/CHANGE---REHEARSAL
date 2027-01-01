@@ -16,6 +16,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { EngineError } from '../errors.js';
+import type { CoverageReport } from '../../shared/contracts.js';
+
+export type { CoverageReport };
 
 const ACK_TIMEOUT_MS = 2000;
 const POLL_MS = 20;
@@ -150,14 +153,6 @@ export interface SideCoverage {
   dir: string;
   startup: CoverageSnapshot;
   journeys: { journeyId: string; snapshot: CoverageSnapshot }[];
-}
-
-export interface CoverageReport {
-  journeys: { journey_id: string; touches_change: boolean }[];
-  /** PR-side line numbers; removed lines are listed under "<file> (removed)". */
-  unexercised: { file: string; lines: number[] }[];
-  /** Files whose coverage could not be mapped, so nothing is claimed about their lines. */
-  unreliable_files: string[];
 }
 
 const SOURCE_FILE = /\.([cm]?[jt]s|[jt]sx)$/;

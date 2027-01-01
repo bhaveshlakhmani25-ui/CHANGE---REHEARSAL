@@ -329,6 +329,11 @@ const validReport = {
     }
   ],
   noise_pass: { ran: true },
+  coverage: {
+    journeys: [{ journey_id: "jrn-002", touches_change: true }],
+    unexercised: [{ file: "src/server.js", lines: [12, 13] }],
+    unreliable_files: ["src/app.ts"]
+  },
   capsule_ref: {
     json_path: "rehearsal-report.json",
     markdown_path: "rehearsal-report.md"
