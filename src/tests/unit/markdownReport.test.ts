@@ -267,6 +267,19 @@ describe('renderMarkdownReport', () => {
       expect(md.split('\n')[2]).toContain('1 overriding protected behavior');
     });
 
+    it('names every overridden behavior in full', () => {
+      const ids = ['pb-<1>', ...Array.from({ length: 10 }, (_, i) => `pb-with-a-long-name-${i}`)];
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], {
+            verdict: 'intentional_change', declarations: [declared],
+            overrides_protected_behavior: ids[0], overrides_protected_behaviors: ids,
+          });
+        }),
+      );
+      expect(md).toContain(`overrides protected behavior pb-&lt;1&gt;, ${ids.slice(1).join(', ')}\n`);
+    });
+
     it('shows an override even when the journey is not intended as a whole', () => {
       const md = renderMarkdownReport(
         report((r) => {
@@ -277,6 +290,22 @@ describe('renderMarkdownReport', () => {
       );
       expect(between(md, '### Intended, overriding', '### Potentially affected')).toContain('- Mixed');
       expect(between(md, '### Potentially affected', '<sub>')).toContain('- Mixed');
+    });
+
+    it('puts declarations that override first and never drops them', () => {
+      const overrides = Array.from({ length: 10 }, (_, i) => ({ ...declared, path: `body.protected${i}`, overrides: ['pb-1'] }));
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], {
+            verdict: 'intentional_change', overrides_protected_behavior: 'pb-1',
+            declarations: [...Array.from({ length: 30 }, () => declared), ...overrides],
+          });
+        }),
+      );
+      for (const o of overrides) expect(md).toContain(`declared: ${o.path} added`);
+      expect(md.indexOf('body.protected9')).toBeLessThan(md.indexOf(QUOTE));
+      expect(md.split(QUOTE)).toHaveLength(9);
+      expect(md).toContain('  - …and 22 more declared');
     });
 
     it('caps a long list and says so', () => {

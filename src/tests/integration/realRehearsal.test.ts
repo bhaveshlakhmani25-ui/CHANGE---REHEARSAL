@@ -147,7 +147,8 @@ describe('real ShopFlow rehearsal', () => {
     const { report } = await rehearseDeclaring(JSON.stringify(everything));
     expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
     expect(report.behavioral_diff_rows.find((r) => r.journey_id === 'inventory-visibility-after-update')).toMatchObject({
-      verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness', declarations: everything,
+      verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness',
+      overrides_protected_behaviors: ['pb-inventory-freshness'], declarations: everything,
     });
   }, 60_000);
 
@@ -161,6 +162,17 @@ describe('real ShopFlow rehearsal', () => {
     const { evidence } = report.regressions[0];
     expect(evidence.changed_fields).toEqual([{ path: 'body.stock', base: 1, candidate: 3 }]);
     expect(evidence.candidate_observation.raw_output).toContain('"stock":3');
+  }, 60_000);
+
+  it('does not call a step a regression for a protected field that was declared there', async () => {
+    const declared = [{ path: 'body.stock', change: 'removed', reason: 'writes no longer echo the stock' }];
+    const { report, replays } = await rehearseDeclaring(JSON.stringify(declared), {}, (source) =>
+      source.replace('{ ok: true, id, stock: product.stock }', '{ ok: true, id }'),
+    );
+    expect(report.summary).toMatchObject({ regressions: 1, declared_overrides: 1 });
+    expect(replays['inventory-visibility-after-update'].steps.map((s) => s.verdict)).toEqual([
+      'preserved', 'potentially_affected', 'potentially_affected', 'regression',
+    ]);
   }, 60_000);
 
   it('uses explicit declarations instead of the file of the PR, even when there are none', async () => {

@@ -24,11 +24,11 @@ import { RehearsalExecutor } from './execution/executor.js';
 import { HttpAdapter } from './execution/http-adapter.js';
 import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
-import { compareAll } from './comparison/comparator.js';
+import { compareAll, violatedBehaviors } from './comparison/comparator.js';
 import { checkExpectedChanges, declares, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
 import { contractPath } from './comparison/matching.js';
 import { learnNoise, type NoiseMap } from './comparison/noise.js';
-import type { BehavioralDifferenceRecord, ObservationFieldDiff } from './comparison/model.js';
+import type { BehavioralDifferenceRecord, ObservationFieldDiff, StepComparisonResult } from './comparison/model.js';
 import {
   changedLines,
   createCoverageCollector,
@@ -64,6 +64,8 @@ export interface RehearseInput {
   expectedChanges?: unknown;
   /** Ollama model that adds notes to unclear rows. It never changes a verdict. */
   advisor?: string;
+  /** What to call them in an error, e.g. "--expect changes.json". */
+  expectedChangesSource?: string;
   runId: string;
 }
 
@@ -287,6 +289,7 @@ export async function rehearse(
       if (diff?.note) row.note = diff.note;
       if (diff?.declarations) row.declarations = diff.declarations;
       if (diff?.overridesProtectedBehavior) row.overrides_protected_behavior = diff.overridesProtectedBehavior;
+      if (diff?.overridesProtectedBehaviors) row.overrides_protected_behaviors = diff.overridesProtectedBehaviors;
     }
     const overrides = report.behavioral_diff_rows.filter((r) => r.overrides_protected_behavior).length;
     if (overrides > 0) report.summary.declared_overrides = overrides;
@@ -314,7 +317,7 @@ export async function rehearse(
       const diff = comparison.differences.find((d) => d.differenceId === regression.behavioral_difference_id);
       const undeclared = (diff?.stepResults ?? []).map((s) => ({
         sequence: s.sequence,
-        fields: s.fieldDiffs.filter((f) => !diff?.declarations?.some((e) => declares(e, diff.journeyId, f))),
+        fields: undeclaredFields(diff!, s),
       }));
       // Ties go to the later step, where journeys assert.
       const widest = undeclared.reduce((best, s) => (s.fields.length >= best.fields.length ? s : best), { sequence: 0, fields: [] });
@@ -374,7 +377,7 @@ export async function addAdvisorNotes(
 
 /** Explicit declarations if given, else the PR's own file, else none. */
 async function loadExpectedChanges(input: RehearseInput, candidateDir: string, journeyIds: Set<string>): Promise<ExpectedChange[]> {
-  if (input.expectedChanges !== undefined) return checkExpectedChanges(input.expectedChanges, 'expected changes', journeyIds);
+  if (input.expectedChanges !== undefined) return checkExpectedChanges(input.expectedChanges, input.expectedChangesSource ?? 'expected changes', journeyIds);
   try {
     return await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE, journeyIds);
   } catch (err) {
@@ -471,6 +474,9 @@ function describeStep(step: ScenarioPlan['steps'][number]): string {
   return `${String(input['method'] ?? 'GET')} ${String(input['path'] ?? '')}`;
 }
 
+const undeclaredFields = (diff: BehavioralDifferenceRecord, step: StepComparisonResult) =>
+  step.fieldDiffs.filter((f) => !diff.declarations?.some((e) => declares(e, diff.journeyId, f)));
+
 function toReplay(
   runId: string,
   journey: BehaviorJourney,
@@ -480,12 +486,9 @@ function toReplay(
   behaviors: BehaviorProtectedBehavior[],
 ): JourneyReplayDetail {
   const overall = mapVerdict(diff.verdict);
-  // A step only carries the regression if it touches a protected field; other diffs in the journey are context.
-  const protectedFields = behaviors
-    .filter((b) => b.relatedJourneyIds.includes(journey.id))
-    .map((b) => b.observable.toLowerCase());
-  const touchesProtected = (field: string) =>
-    field.toLowerCase().split(/[.[\]]+/).some((seg) => protectedFields.includes(seg));
+  // A step only carries the regression if its undeclared fields violate a behavior; other diffs in the journey are context.
+  const isRegression = (step: StepComparisonResult) =>
+    violatedBehaviors(behaviors, plan, [{ ...step, fieldDiffs: undeclaredFields(diff, step) }]).length > 0;
   const steps: ReplayStepResult[] = [...plan.steps]
     .sort((a, b) => a.sequence - b.sequence)
     .map((step) => {
@@ -501,7 +504,7 @@ function toReplay(
         candidate_result: toObservation('candidate', paired.candidate.steps.find((s) => s.sequence === step.sequence)),
         verdict: !changed
           ? 'preserved'
-          : overall === 'regression' && !cmp!.fieldDiffs.some((f) => touchesProtected(f.field))
+          : overall === 'regression' && !isRegression(cmp!)
             ? 'potentially_affected'
             : overall,
         confidence_source: diff.confidence,

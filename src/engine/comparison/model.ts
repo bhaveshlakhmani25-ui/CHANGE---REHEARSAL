@@ -25,7 +25,7 @@
  */
 
 import type { IgnoreRule } from './declarations.js';
-import type { ExpectedChange } from '../../shared/contracts.js';
+import type { ExpectedChange, MatchedDeclaration } from '../../shared/contracts.js';
 import type { ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import type { ExecutionStatus } from '../execution/model.js';
 import type { NoiseMap, SuppressedDiff } from './noise.js';
@@ -167,10 +167,12 @@ export interface BehavioralDifferenceRecord {
   suppressed?: SuppressedDiff[];
 
   /** Declared expected changes that cover a difference here, whatever the verdict; absent when none. */
-  declarations?: ExpectedChange[];
+  declarations?: MatchedDeclaration[];
 
-  /** ID of the protected behavior those declarations would otherwise have violated. */
+  /** ID of the strongest protected behavior those declarations would otherwise have violated. */
   overridesProtectedBehavior?: string;
+  /** IDs of all of them, strongest first. */
+  overridesProtectedBehaviors?: string[];
 
   /** Why the verdict is not what the remaining diffs alone would give. */
   note?: string;

@@ -82,13 +82,25 @@
                 "journey": { "type": "string", "minLength": 1 },
                 "path": { "type": "string", "minLength": 1 },
                 "change": { "type": "string", "enum": ["added", "removed", "changed", "any"] },
-                "reason": { "type": "string", "minLength": 1 }
+                "reason": { "type": "string", "minLength": 1 },
+                "overrides": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "IDs of the protected behaviors this declaration overrides.",
+                  "items": { "type": "string" }
+                }
               }
             }
           },
           "overrides_protected_behavior": {
             "type": "string",
-            "description": "ID of the protected behavior those declarations override."
+            "description": "ID of the strongest protected behavior those declarations override."
+          },
+          "overrides_protected_behaviors": {
+            "type": "array",
+            "minItems": 1,
+            "description": "IDs of every protected behavior those declarations override, strongest first.",
+            "items": { "type": "string" }
           },
           "advisor": {
             "description": "A local model's note on the difference. Never changes a verdict.",

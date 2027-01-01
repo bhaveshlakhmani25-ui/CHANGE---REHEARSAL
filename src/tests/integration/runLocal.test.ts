@@ -143,6 +143,13 @@ describe('run --expect', () => {
     expect(JSON.parse(out.join('\n')).summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
   });
 
+  it('names --expect when a journey in the file does not exist', async () => {
+    const file = declare(JSON.stringify([{ journey: 'SECRET', path: 'body.stock', change: 'any', reason: 'r' }]));
+    expect(await runCommand({ ...cachePr, local: true, expect: file })).toBe(EXIT.EXECUTION_FAILURE);
+    expect(err.join('\n')).toContain(`--expect ${file} is invalid: [0]: journey`);
+    expect(err.join('\n')).not.toContain('SECRET');
+  });
+
   it('sends the declarations to the server', async () => {
     const server = createApiServer();
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

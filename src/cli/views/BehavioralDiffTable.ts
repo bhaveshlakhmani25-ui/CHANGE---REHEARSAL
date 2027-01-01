@@ -7,7 +7,7 @@
 import chalk from "chalk";
 import Table from "cli-table3";
 import type { BehavioralDiffRow, ReportSummary } from "../../shared/contracts.js";
-import { verdictSymbol, verdictLabel, confidenceLabel, header, divider } from "../utils/formatters.js";
+import { verdictSymbol, verdictLabel, confidenceLabel, overriddenBehaviors, header, divider } from "../utils/formatters.js";
 
 export function renderBehavioralDiffTable(
   rows: BehavioralDiffRow[],
@@ -60,7 +60,7 @@ export function renderBehavioralDiffTable(
 
   console.log(table.toString());
   for (const row of rows.filter((r) => r.declarations)) {
-    const override = row.overrides_protected_behavior;
+    const override = overriddenBehaviors(row).join(", ");
     console.log(`  ${row.journey_name}${override ? chalk.yellow(`: intended: overrides protected behavior ${override}`) : ""}`);
     // Quoted as JSON, so text from the PR cannot send control codes to the terminal.
     for (const d of row.declarations ?? []) {
@@ -88,10 +88,12 @@ function renderSummary(summary: ReportSummary): void {
   );
   console.log();
 
+  const n = summary.declared_overrides ?? 0;
+  const overrides = n > 0 ? chalk.yellow(` (${n} journey${n > 1 ? "s override" : " overrides"} protected behavior)`) : "";
   if (summary.regressions > 0) {
-    console.log(chalk.red.bold(`  ✗ ${summary.regressions} regression${summary.regressions > 1 ? "s" : ""} detected`));
+    console.log(chalk.red.bold(`  ✗ ${summary.regressions} regression${summary.regressions > 1 ? "s" : ""} detected`) + overrides);
   } else {
-    console.log(chalk.green.bold("  ✓ No regressions — ready to merge"));
+    console.log(chalk.green.bold("  ✓ No regressions — ready to merge") + overrides);
   }
   console.log();
 }
