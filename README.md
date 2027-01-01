@@ -138,7 +138,7 @@ npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache
 npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local --out markdown
 ```
 
-`--local` runs the engine inside the CLI process. Progress goes to stderr and the report to stdout, so `> rehearsal.md` captures just the report. The exit code says what happened: `1` regression, `4` a journey the PR broke, `2` the engine couldn't run, `0` clean.
+`--local` runs the engine inside the CLI process. Progress goes to stderr and the report to stdout. To save only the report, use `npm run -s dev -- … > rehearsal.md`; without `-s`, npm prints its own lines into the file. The exit code says what happened: `1` regression, `4` a journey the PR broke, `2` the engine couldn't run, `0` clean.
 
 ### Notes from a local model (optional)
 
@@ -290,7 +290,7 @@ src/            Core engine, API server and CLI (TypeScript)
   shared/         contracts.ts — the single source of truth for payload types
 integration/    JSON-schema contracts (input, report, error, rehearsal result) + fixtures + E2E smoke test
 web/            React 19 + Vite UI, strictly typed against src/shared/contracts.ts
-examples/       ShopFlow demo service (baseline + two candidate branches)
+examples/       ShopFlow demo service (baseline + three candidate branches)
 docs/           PRD, technical architecture, schema & behavior model, demo plan
 bob_sessions/   Exported IBM Bob session screenshots for each contributor's work
 ```
