@@ -67,6 +67,10 @@ export interface ObservationFieldDiff {
   baselineValue: unknown;
   /** The normalized value from candidate (null if missing) */
   candidateValue: unknown;
+  /** Absent to present is 'added', present to absent is 'removed'; a present null is not absent. */
+  kind?: 'added' | 'removed' | 'changed';
+  /** Below an array holding the same elements in another order. */
+  reordered?: true;
 }
 
 // ---------------------------------------------------------------------------

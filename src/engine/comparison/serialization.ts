@@ -348,6 +348,8 @@ function normalizeFieldDiff(d: ObservationFieldDiff): ObservationFieldDiff {
     field: d.field,
     baselineValue: d.baselineValue,
     candidateValue: d.candidateValue,
+    ...(d.kind !== undefined ? { kind: d.kind } : {}),
+    ...(d.reordered ? { reordered: d.reordered } : {}),
   };
 }
 
