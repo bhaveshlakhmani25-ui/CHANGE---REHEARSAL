@@ -93,12 +93,14 @@ describe('real ShopFlow rehearsal', () => {
   }, 60_000);
 
   /** The ShopFlow cache PR, with `content` as its expected.json. */
-  const rehearseDeclaring = async (content: string, extra: Partial<RehearseInput> = {}) => {
+  const rehearseDeclaring = async (content: string, extra: Partial<RehearseInput> = {}, editServer = (source: string) => source) => {
     const declaring = await buildShopFlowRepo();
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', declaring, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
     git('checkout', '-q', SHOPFLOW_BRANCHES.regression);
     writeFileSync(path.join(declaring, '.change-rehearsal', 'expected.json'), content);
+    const server = path.join(declaring, 'server.mjs');
+    writeFileSync(server, editServer(readFileSync(server, 'utf8')));
     git('commit', '-qam', 'declare');
     git('checkout', '-q', SHOPFLOW_BRANCHES.base);
     return rehearse({
@@ -113,6 +115,18 @@ describe('real ShopFlow rehearsal', () => {
     expect(report.behavioral_diff_rows.find((r) => r.journey_id === 'inventory-visibility-after-update')).toMatchObject({
       verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness', declarations: everything,
     });
+  }, 60_000);
+
+  it('shows only the undeclared fields as evidence of a regression', async () => {
+    // The declared fields make the write the widest step; the stale read after it is the regression.
+    const declared = ['headers.cache-control', 'body.a', 'body.b', 'body.c'].map((p) => ({ path: p, change: 'added', reason: 'r' }));
+    const { report } = await rehearseDeclaring(JSON.stringify(declared), {}, (source) =>
+      source.replace('{ ok: true, id, stock: product.stock }', '{ ok: true, id, stock: product.stock, a: 1, b: 1, c: 1 }'),
+    );
+    expect(report.regressions).toHaveLength(1);
+    const { evidence } = report.regressions[0];
+    expect(evidence.changed_fields).toEqual([{ path: 'body.stock', base: 1, candidate: 3 }]);
+    expect(evidence.candidate_observation.raw_output).toContain('"stock":3');
   }, 60_000);
 
   it('uses explicit declarations instead of the file of the PR, even when there are none', async () => {

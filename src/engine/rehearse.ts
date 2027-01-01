@@ -24,7 +24,7 @@ import { HttpAdapter } from './execution/http-adapter.js';
 import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
 import { compareAll } from './comparison/comparator.js';
-import { checkExpectedChanges, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
+import { checkExpectedChanges, declares, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
 import { contractPath } from './comparison/matching.js';
 import { learnNoise, type NoiseMap } from './comparison/noise.js';
 import type { BehavioralDifferenceRecord } from './comparison/model.js';
@@ -240,20 +240,24 @@ export async function rehearse(
       });
     }
 
-    // Regression evidence = the step that actually diverged, not every step's snapshot.
+    // Regression evidence = the step that diverged most in undeclared fields, not every step's snapshot.
     for (const regression of report.regressions) {
-      const step = mainDivergence(replays[regression.journey_id]);
+      const diff = comparison.differences.find((d) => d.differenceId === regression.behavioral_difference_id);
+      const undeclared = (diff?.stepResults ?? []).map((s) => ({
+        sequence: s.sequence,
+        fields: s.fieldDiffs.filter((f) => !diff?.declarations?.some((e) => declares(e, diff.journeyId, f))),
+      }));
+      // Ties go to the later step, where journeys assert.
+      const widest = undeclared.reduce((best, s) => (s.fields.length >= best.fields.length ? s : best), { sequence: 0, fields: [] });
+      const step = replays[regression.journey_id]?.steps.find((s) => s.sequence === widest.sequence);
       if (step?.baseline_result && step.candidate_result) {
         regression.evidence.baseline_observation = step.baseline_result;
         regression.evidence.candidate_observation = step.candidate_result;
-        regression.evidence.changed_fields = comparison.differences
-          .find((d) => d.differenceId === regression.behavioral_difference_id)
-          ?.stepResults.find((s) => s.sequence === step.sequence)
-          ?.fieldDiffs.map((d) => ({
-            path: contractPath(d.field),
-            base: d.kind === 'added' ? undefined : d.baselineValue,
-            candidate: d.kind === 'removed' ? undefined : d.candidateValue,
-          }));
+        regression.evidence.changed_fields = widest.fields.map((d) => ({
+          path: contractPath(d.field),
+          base: d.kind === 'added' ? undefined : d.baselineValue,
+          candidate: d.kind === 'removed' ? undefined : d.candidateValue,
+        }));
       }
     }
 
