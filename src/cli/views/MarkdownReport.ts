@@ -6,6 +6,7 @@ import type { BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } fro
 
 const MAX_CELL = 120;
 const MAX_FIELDS = 8;
+const MAX_NOISE = 50; // a noisy field in a long list must not push the report past GitHub's comment limit
 const ABSENT = "(absent)";
 
 const VERDICT_LABEL: Record<FinalVerdict, string> = {
@@ -27,12 +28,14 @@ export function mdCell(value: string): string {
   return flat.length > MAX_CELL ? flat.slice(0, MAX_CELL) + "…" : flat;
 }
 
+const display = (v: unknown): string => (v === undefined ? ABSENT : typeof v === "string" ? v : JSON.stringify(v));
+
 /** Flatten a JSON value into dotted leaf paths (body.items.0.price → "9.99"). */
 function leaves(value: unknown, prefix = "", out = new Map<string, string>()): Map<string, string> {
   if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) leaves(v, prefix ? `${prefix}.${k}` : k, out);
   } else {
-    out.set(prefix, typeof value === "string" ? value : JSON.stringify(value));
+    out.set(prefix, display(value));
   }
   return out;
 }
@@ -47,6 +50,8 @@ function parse(raw: string): unknown {
 
 /** The fields that differ between the base and PR observation, as [path, base, pr]. */
 function changedFields(g: Regression): [string, string, string][] {
+  const { changed_fields } = g.evidence;
+  if (changed_fields) return changed_fields.map((f) => [f.path, display(f.base), display(f.candidate)]);
   const base = leaves(parse(g.evidence.baseline_observation.raw_output), "");
   const pr = leaves(parse(g.evidence.candidate_observation.raw_output), "");
   const paths = [...new Set([...base.keys(), ...pr.keys()])].sort();
@@ -67,7 +72,35 @@ function regressionRows(g: Regression): string[] {
   return shown;
 }
 
-const bullets = (rows: BehavioralDiffRow[]) => rows.map((r) => `- ${mdCell(r.journey_name)}`);
+const bullets = (rows: BehavioralDiffRow[]) =>
+  rows.map((r) => `- ${mdCell(r.journey_name)}${r.note ? `: ${mdCell(r.note)}` : ""}`);
+
+/** Collapsed block: what was not counted against the PR, and how far to trust that. */
+function noiseBlock(report: RehearsalReport): string[] {
+  const pass = report.noise_pass;
+  const items = report.suppressed_noise ?? [];
+  if (!pass && items.length === 0) return [];
+  const nameOf = (id: string) => report.behavioral_diff_rows.find((r) => r.journey_id === id)?.journey_name ?? id;
+  const title = items.length ? `Suppressed noise (${items.length})` : pass?.ran ? "No noise found" : "Noise check skipped";
+  const lines = ["", "<details>", `<summary>${title}</summary>`, ""];
+  if (items.length) {
+    lines.push("| Journey | Step | Field | Base run 1 | Base run 2 (example) | PR |", "| --- | --- | --- | --- | --- | --- |");
+    for (const n of items.slice(0, MAX_NOISE)) {
+      const cells = [nameOf(n.journey_id), display(n.step_index), n.path, display(n.base_a), display(n.base_b), display(n.candidate)];
+      lines.push(`| ${cells.map(mdCell).join(" | ")} |`);
+    }
+    if (items.length > MAX_NOISE) lines.push(`| …and ${items.length - MAX_NOISE} more | | | | | |`);
+    lines.push("");
+  }
+  if (pass?.ran) {
+    lines.push(
+      "Base was run twice. A field that varies only half the time is caught about half the time, so some noise can still show up as a difference.",
+      "",
+    );
+  }
+  if (pass?.skipped_reason) lines.push(`Noise check ${pass.ran ? "incomplete" : "skipped"}: ${mdCell(pass.skipped_reason)}`, "");
+  return [...lines, "</details>"];
+}
 
 export function renderMarkdownReport(report: RehearsalReport): string {
   const s = report.summary;
@@ -112,6 +145,7 @@ export function renderMarkdownReport(report: RehearsalReport): string {
   section("Not exercised", bullets(byVerdict("not_exercised")));
 
   out.push(
+    ...noiseBlock(report),
     "",
     `<sub>${mdCell(report.change.base_ref)} → ${mdCell(report.change.candidate_ref)} · ${mdCell(report.change.diff_summary)}</sub>`,
     "",

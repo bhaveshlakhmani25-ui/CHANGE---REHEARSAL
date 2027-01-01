@@ -93,4 +93,71 @@ describe('renderMarkdownReport', () => {
     expect(md.split('\n')[0]).toBe('## Change Rehearsal: Broken by this PR');
     expect(md).toContain('0 not exercised');
   });
+
+  it('uses changed_fields when the engine sent them, telling absent from null', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.regressions[0].evidence.baseline_observation.raw_output = '{"body":{"served_at_ms":1}}';
+        r.regressions[0].evidence.candidate_observation.raw_output = '{"body":{"served_at_ms":2}}';
+        r.regressions[0].evidence.changed_fields = [
+          { path: 'body.stock', base: 1, candidate: 3 },
+          { path: 'headers.cache-control', base: undefined, candidate: 'a|b' },
+          { path: 'body.note', base: null, candidate: { x: 1 } },
+        ];
+      }),
+    );
+    expect(md).toContain('| body.stock | 1 | 3 |');
+    expect(md).toContain('| headers.cache-control | (absent) | a\\|b |');
+    expect(md).toContain('| body.note | null | {"x":1} |');
+    expect(md).not.toContain('served_at_ms');
+  });
+
+  const noise = {
+    journey_id: 'j|1', step_index: 2, path: 'body.<b>', kind: 'changed' as const,
+    base_a: 'a|1', base_b: '</details>', candidate: 3, reason: 'base_unstable' as const,
+  };
+  const HONESTY =
+    'Base was run twice. A field that varies only half the time is caught about half the time, so some noise can still show up as a difference.';
+
+  it('lists suppressed noise in a collapsed block with every value escaped', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.noise_pass = { ran: true };
+        r.suppressed_noise = [noise];
+      }),
+    );
+    const block = md.slice(md.indexOf('<details>'), md.indexOf('</details>'));
+    expect(block).toContain('| j\\|1 | 2 | body.&lt;b&gt; | a\\|1 | &lt;/details&gt; | 3 |');
+    expect(block).toContain(HONESTY);
+    expect(md.match(/<\/details>/g)).toHaveLength(1);
+  });
+
+  it('says so when more noise was suppressed than it lists', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.noise_pass = { ran: true };
+        r.suppressed_noise = Array.from({ length: 60 }, () => noise);
+      }),
+    );
+    expect(md).toContain('…and 10 more');
+  });
+
+  it('says why the noise pass was skipped, without claiming base ran twice', () => {
+    const md = renderMarkdownReport(report((r) => (r.noise_pass = { ran: false, skipped_reason: 'no <seedPath>' })));
+    expect(md).toContain('no &lt;seedPath&gt;');
+    expect(md).not.toContain(HONESTY);
+  });
+
+  it('has no noise block for a report without a noise pass', () => {
+    expect(renderMarkdownReport(report())).not.toContain('<details>');
+  });
+
+  it('shows the note of a potentially affected journey', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.behavioral_diff_rows[0] = { ...r.behavioral_diff_rows[0], verdict: 'potentially_affected', note: 'unstable <x>' };
+      }),
+    );
+    expect(md).toContain(': unstable &lt;x&gt;');
+  });
 });
