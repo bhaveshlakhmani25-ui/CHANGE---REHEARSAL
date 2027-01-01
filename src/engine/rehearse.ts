@@ -26,6 +26,13 @@ import { compareAll } from './comparison/comparator.js';
 import { contractPath } from './comparison/matching.js';
 import { learnNoise, type NoiseMap } from './comparison/noise.js';
 import type { BehavioralDifferenceRecord } from './comparison/model.js';
+import {
+  changedLines,
+  createCoverageCollector,
+  summarizeCoverage,
+  type CoverageCollector,
+  type CoverageSnapshot,
+} from './impact/coverage.js';
 import { buildCapsule } from './evidence/capsule.js';
 import { buildReport, mapVerdict } from './evidence/report.js';
 import { EngineError } from './errors.js';
@@ -84,6 +91,19 @@ export function prBrokenScenarioIds(paired: PairedExecutionResult[]): Set<string
   );
 }
 
+// Fixed texts: an error message could put local paths into a public PR comment.
+const COVERAGE_NOT_STARTED = 'coverage collection could not start';
+const COVERAGE_NOT_ANSWERED =
+  'a service did not answer the request for its coverage; only Node services that are still running can';
+const COVERAGE_NOT_MAPPED = 'the coverage could not be matched to the changed lines';
+
+const noCoverage = (unavailable: string): NonNullable<RehearsalReport['coverage']> => ({
+  journeys: [],
+  unexercised: [],
+  unreliable_files: [],
+  unavailable,
+});
+
 export async function rehearse(
   input: RehearseInput,
   onProgress: (p: RehearseProgress) => void = () => {},
@@ -101,6 +121,8 @@ export async function rehearse(
 
   const worktrees: Worktree[] = [];
   const services: RunningService[] = [];
+  const collectors: Partial<Record<(typeof SIDES)[number], CoverageCollector>> = {};
+  let coverageLost: string | undefined;
   try {
     onProgress({ phase: 'compiling_journeys' });
     const refs = { baseline: input.baseRef, candidate: input.candidateRef };
@@ -119,11 +141,22 @@ export async function rehearse(
     const generation = generateScenarioPlan(journeys, behaviors);
 
     const targets = {} as Record<(typeof SIDES)[number], ExecutionTarget>;
+    try {
+      for (const side of SIDES) collectors[side] = await createCoverageCollector();
+    } catch {
+      coverageLost = COVERAGE_NOT_STARTED;
+    }
     const builds: RehearseProgress = { phase: 'running_baseline', baseline_build_status: 'pending', candidate_build_status: 'pending' };
     for (const side of SIDES) {
       onProgress({ ...builds, phase: side === 'baseline' ? 'running_baseline' : 'running_candidate' });
       try {
-        const svc = await startService(trees[side].dir, config.service.start, config.service.healthPath);
+        const start = (env?: Record<string, string>) =>
+          startService(trees[side].dir, config.service.start, config.service.healthPath, undefined, env);
+        const svc = await start(coverageLost ? undefined : collectors[side]?.env).catch((err) => {
+          // Coverage must not be what stops a service from starting, so one that exits gets a second try without it.
+          if (coverageLost || !(err instanceof EngineError && err.code === 'SERVICE_START_FAILED')) throw err;
+          return start();
+        });
         services.push(svc);
         targets[side] = { kind: side, revision: refs[side], serviceBaseUrl: svc.baseUrl };
         builds[`${side}_build_status`] = 'success';
@@ -134,10 +167,21 @@ export async function rehearse(
       }
     }
 
+    // The first entry is startup, then one per journey. Nothing more is asked once a service fails to answer.
+    const snapshots: Record<(typeof SIDES)[number], CoverageSnapshot>[] = [];
+    const takeSnapshots = async () => {
+      if (coverageLost) return;
+      const [baseline, candidate] = await Promise.all(SIDES.map((side) => collectors[side]!.snapshot()));
+      if (baseline && candidate) snapshots.push({ baseline, candidate });
+      else coverageLost = COVERAGE_NOT_ANSWERED;
+    };
+    await takeSnapshots();
+
     const executor = new RehearsalExecutor({ adapter: new HttpAdapter(), stepTimeoutMs: 10_000 });
     const paired: PairedExecutionResult[] = [];
     for (const plan of generation.plans) {
       paired.push(await executor.executeScenarioPair(plan, targets.baseline, targets.candidate, input.runId));
+      await takeSnapshots();
     }
 
     const { noise, pass: noisePass } = config.service.seedPath
@@ -201,6 +245,21 @@ export async function rehearse(
     }
     if (prBroken.size > 0) report.summary.pr_broke = prBroken.size;
 
+    const sideCoverage = (side: (typeof SIDES)[number]) => ({
+      dir: trees[side].dir,
+      startup: snapshots[0][side],
+      journeys: generation.plans.map((plan, i) => ({
+        journeyId: plan.traceability.sourceJourneyId,
+        snapshot: snapshots[i + 1][side],
+      })),
+    });
+    report.coverage = coverageLost
+      ? noCoverage(coverageLost)
+      : await changedLines(repo.localPath, input.baseRef, input.candidateRef)
+          .then((changed) =>
+            summarizeCoverage({ changed, baseline: sideCoverage('baseline'), candidate: sideCoverage('candidate') }))
+          .catch(() => noCoverage(COVERAGE_NOT_MAPPED));
+
     report.noise_pass = noisePass;
     const suppressed = comparison.differences.flatMap(toSuppressedNoise);
     if (suppressed.length > 0) report.suppressed_noise = suppressed;
@@ -253,7 +312,7 @@ export async function rehearse(
     return { report, replays, capsules, ...(focus ? { focusJourneyId: focus.journey_id } : {}) };
   } finally {
     services.forEach((s) => s.stop());
-    await Promise.all(worktrees.map((w) => w.remove()));
+    await Promise.all([...worktrees.map((w) => w.remove()), ...Object.values(collectors).map((c) => c.dispose())]);
   }
 }
 

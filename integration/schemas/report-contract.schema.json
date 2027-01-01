@@ -100,6 +100,40 @@
         "skipped_reason": { "type": "string" }
       }
     },
+    "coverage": {
+      "type": "object",
+      "description": "Which changed lines the journeys ran. Never changes a verdict.",
+      "required": ["journeys", "unexercised", "unreliable_files"],
+      "additionalProperties": false,
+      "properties": {
+        "journeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["journey_id", "touches_change"],
+            "additionalProperties": false,
+            "properties": {
+              "journey_id": { "type": "string" },
+              "touches_change": { "type": "boolean" }
+            }
+          }
+        },
+        "unexercised": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "lines"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+            }
+          }
+        },
+        "unreliable_files": { "type": "array", "items": { "type": "string" } },
+        "unavailable": { "type": "string", "description": "Why there is no coverage; the lists are then empty." }
+      }
+    },
     "capsule_ref": {
       "type": "object",
       "required": ["json_path", "markdown_path"],

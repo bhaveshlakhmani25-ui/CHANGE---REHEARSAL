@@ -228,6 +228,16 @@ export interface SuppressedNoise {
   reason: "base_unstable" | "ignore_rule";
 }
 
+/** Which changed JavaScript and TypeScript lines the journeys ran. A review pointer: it never changes a verdict. */
+export interface CoverageReport {
+  /** `touches_change: false` proves nothing while `unreliable_files` is not empty. */
+  journeys: { journey_id: string; touches_change: boolean }[];
+  /** PR-side line numbers; removed lines are listed under "<file> (removed)". */
+  unexercised: { file: string; lines: number[] }[];
+  /** Files whose coverage could not be mapped, so nothing is claimed about their lines. */
+  unreliable_files: string[];
+}
+
 export interface RehearsalReport {
   rehearsal_run_id: string;
   change: ChangeSummary;
@@ -242,6 +252,8 @@ export interface RehearsalReport {
   suppressed_noise?: SuppressedNoise[];
   /** Whether base was run a second time to find noise; the reason also covers journeys a pass could not finish. */
   noise_pass?: { ran: boolean; skipped_reason?: string };
+  /** When `unavailable` gives a reason, the lists are empty and mean nothing. */
+  coverage?: CoverageReport & { unavailable?: string };
   capsule_ref?: {
     json_path: string;
     markdown_path: string;

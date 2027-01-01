@@ -5,9 +5,21 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { exitCodeForReport } from '../../cli/utils/exitCodes.js';
 import { rehearse, type RehearseOutcome } from '../../engine/rehearse.js';
 import { buildShopFlowRepo, SHOPFLOW_BRANCHES } from '../../engine/demo/shopflow-repo.js';
+import * as coverage from '../../engine/impact/coverage.js';
+
+// The real module, wrapped so that a test can make one call fail.
+vi.mock('../../engine/impact/coverage.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof coverage>();
+  return {
+    createCoverageCollector: vi.fn(actual.createCoverageCollector),
+    changedLines: vi.fn(actual.changedLines),
+    summarizeCoverage: vi.fn(actual.summarizeCoverage),
+  };
+});
 
 const verdictOf = (o: RehearseOutcome, journeyId: string) =>
   o.report.behavioral_diff_rows.find((r) => r.journey_id === journeyId)?.verdict;
@@ -77,6 +89,15 @@ describe('real ShopFlow rehearsal', () => {
       Object.values(outcome.capsules).map((c) => [c.behavioral_evidence.diff_detail, c.behavioral_evidence.explanation]),
     ]);
     expect(shownAsDifferent).not.toMatch(/served_at_ms|x-request-id/);
+
+    // All four journeys read products through the changed lines; the login journey has no steps to run.
+    expect(outcome.report.coverage).toEqual({
+      journeys: ['product-details', 'inventory-visibility-after-update', 'price-update-visible', 'add-to-cart-and-checkout'].map(
+        (journey_id) => ({ journey_id, touches_change: true }),
+      ),
+      unexercised: [],
+      unreliable_files: [],
+    });
 
     expect(outcome.focusJourneyId).toBe('inventory-visibility-after-update');
     expect(outcome.capsules['inventory-visibility-after-update'].verdict.verdict).toBe('regression');
@@ -153,7 +174,87 @@ describe('real ShopFlow rehearsal', () => {
     expect(verdictOf(outcome, 'inventory-visibility-after-update')).toBe('regression');
     expect(outcome.report.noise_pass).toEqual({ ran: false, skipped_reason: expect.stringContaining('second run') });
     expect(outcome.report.suppressed_noise).toBeUndefined();
+    // Coverage was taken before the second run, so losing base there costs nothing.
+    expect(outcome.report.coverage?.unavailable).toBeUndefined();
+    expect(outcome.report.coverage?.journeys).toHaveLength(4);
   }, 60_000);
+
+  it('lists the lines of a new route that no journey calls', async () => {
+    const extended = await buildShopFlowRepo();
+    const file = path.join(extended, 'server.mjs');
+    const source = readFileSync(file, 'utf8').replace(
+      'const routes = [\n',
+      "const routes = [\n  ['GET', /^\\/stats$/, () => {\n    const count = products.size;\n    return [200, { count }];\n  }],\n",
+    );
+    execFileSync('git', ['-C', extended, 'checkout', '-qb', 'feature/stats']);
+    writeFileSync(file, source);
+    execFileSync('git', ['-C', extended, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'stats']);
+
+    const { report } = await rehearse({
+      repoPath: extended,
+      baseRef: SHOPFLOW_BRANCHES.base,
+      candidateRef: 'feature/stats',
+      runId: 'CR-TEST-STATS',
+    });
+    const first = source.split('\n').findIndex((line) => line.includes('products.size;')) + 1;
+    expect(report.coverage?.unexercised).toEqual([{ file: 'server.mjs', lines: [first, first + 1] }]);
+    expect(report.summary.preserved).toBe(4);
+  }, 60_000);
+
+  describe('when coverage cannot be collected', () => {
+    const run = (repoPath = repo) =>
+      rehearse({ repoPath, baseRef: SHOPFLOW_BRANCHES.base, candidateRef: SHOPFLOW_BRANCHES.regression, runId: 'CR-TEST-NO-COVERAGE' });
+    const result = ({ report }: RehearseOutcome) => ({
+      verdicts: report.behavioral_diff_rows.map((r) => [r.journey_id, r.verdict, r.pr_broke]),
+      summary: report.summary,
+      exitCode: exitCodeForReport(report),
+    });
+    let withCoverage: ReturnType<typeof result>;
+    beforeAll(async () => {
+      withCoverage = result(await run());
+    }, 60_000);
+
+    const expectUnavailable = (outcome: RehearseOutcome, reason: string) => {
+      expect(outcome.report.coverage).toEqual({ journeys: [], unexercised: [], unreliable_files: [], unavailable: reason });
+      expect(result(outcome)).toEqual(withCoverage);
+    };
+
+    it('a collector that cannot start changes nothing else', async () => {
+      vi.mocked(coverage.createCoverageCollector).mockRejectedValueOnce(new Error('/secret/path: EACCES'));
+      expectUnavailable(await run(), 'coverage collection could not start');
+    }, 60_000);
+
+    it('a service that stops answering changes nothing else and is not asked again', async () => {
+      // It answers after startup, then hangs in the first journey.
+      const snapshot = vi.fn().mockResolvedValueOnce({ files: [], missing: [] }).mockResolvedValue(null);
+      const dispose = vi.fn(async () => {});
+      vi.mocked(coverage.createCoverageCollector).mockResolvedValueOnce({ env: {}, snapshot, dispose });
+      expectUnavailable(
+        await run(),
+        'a service did not answer the request for its coverage; only Node services that are still running can',
+      );
+      expect(snapshot).toHaveBeenCalledTimes(2);
+      expect(dispose).toHaveBeenCalledTimes(1);
+    }, 60_000);
+
+    it.each(['changedLines', 'summarizeCoverage'] as const)('a failure in %s changes nothing else', async (name) => {
+      vi.mocked(coverage[name]).mockRejectedValueOnce(new Error('/secret/path'));
+      expectUnavailable(await run(), 'the coverage could not be matched to the changed lines');
+    }, 60_000);
+
+    it('a service that will not start with the coverage settings runs without them', async () => {
+      const picky = await buildShopFlowRepo();
+      const file = path.join(picky, 'change-rehearsal.json');
+      const config = JSON.parse(readFileSync(file, 'utf8'));
+      config.service.start = 'test -z "$NODE_V8_COVERAGE" && node server.mjs';
+      writeFileSync(file, JSON.stringify(config));
+      execFileSync('git', ['-C', picky, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'picky']);
+      expectUnavailable(
+        await run(picky),
+        'a service did not answer the request for its coverage; only Node services that are still running can',
+      );
+    }, 60_000);
+  });
 
   it('reports build_failed cleanly when a ref does not exist', async () => {
     await expect(
