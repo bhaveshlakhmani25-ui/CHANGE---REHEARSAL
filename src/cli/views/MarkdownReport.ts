@@ -17,9 +17,9 @@ const VERDICT_LABEL: Record<FinalVerdict, string> = {
   build_failed: "Build failed",
 };
 
-/** Make an untrusted value safe for one Markdown table cell: no pipes, code spans, HTML or line breaks. */
-export function mdCell(value: string): string {
-  const flat = value
+/** Make an untrusted value safe in Markdown: no pipes, code spans, HTML or line breaks. */
+const mdEscape = (value: string): string =>
+  value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -27,6 +27,10 @@ export function mdCell(value: string): string {
     .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/`/g, "\\`");
+
+/** Escape an untrusted value and cap it for one table cell. */
+export function mdCell(value: string): string {
+  const flat = mdEscape(value);
   return flat.length > MAX_CELL ? flat.slice(0, MAX_CELL) + "…" : flat;
 }
 
@@ -129,15 +133,16 @@ function coverageBlock(report: RehearsalReport): string[] {
       ? `Changed lines no journey ran (${missed})`
       : c.unreliable_files.length
         ? "Coverage incomplete"
-        : "No unexercised changed lines found";
-  const lines = ["", "<details>", `<summary>${title}</summary>`, ""];
+        : "No unexercised JavaScript or TypeScript changes found";
+  // Outside the block: the reason can be that the PR only started on a second try.
+  const visible = c.unavailable ? ["", `Coverage unavailable: ${mdEscape(c.unavailable)}.`] : [];
+  const lines = [...visible, "", "<details>", `<summary>${title}</summary>`, ""];
   const list = (items: string[]) => lines.push(...capped(items, MAX_COVERAGE).map((item) => `- ${item}`), "");
   const journeys = (touches: boolean) =>
     c.journeys
       .filter((j) => j.touches_change === touches)
       .map((j) => mdCell(report.behavioral_diff_rows.find((r) => r.journey_id === j.journey_id)?.journey_name ?? j.journey_id));
 
-  if (c.unavailable) lines.push(`Coverage could not be collected: ${mdCell(c.unavailable)}.`, "");
   if (missed) list(c.unexercised.map((u) => `${mdCell(u.file)}: ${lineRanges(u.lines)}`));
   if (c.unreliable_files.length) {
     lines.push("Coverage of these files could not be mapped to their lines, so a journey may use them without being listed:", "");
@@ -147,7 +152,7 @@ function coverageBlock(report: RehearsalReport): string[] {
   if (ran.length) lines.push(`Ran changed lines: ${capped(ran, MAX_COVERAGE).join(", ")}`, "");
   // An unmapped file may hold the lines a journey did run.
   const didNotRun = c.unreliable_files.length ? [] : journeys(false);
-  if (didNotRun.length) lines.push(`Did not run a changed line: ${capped(didNotRun, MAX_COVERAGE).join(", ")}`, "");
+  if (didNotRun.length) lines.push(`Did not run a changed JavaScript or TypeScript line: ${capped(didNotRun, MAX_COVERAGE).join(", ")}`, "");
   return [
     ...lines,
     "Limits: coverage works for JavaScript and TypeScript in Node services only. It cannot map transpiled or bundled code and does not see worker threads and cluster workers. Work a service does after a response is sent can be counted for the next journey.",

@@ -165,7 +165,7 @@ describe('renderMarkdownReport', () => {
     expect(block).toContain('<summary>Changed lines no journey ran (4)</summary>');
     expect(block).toContain('- src/&lt;b&gt;\\|x.js: 3–5, 9');
     expect(block).toContain('Ran changed lines: j\\|1');
-    expect(block).toContain('Did not run a changed line: j\\|2');
+    expect(block).toContain('Did not run a changed JavaScript or TypeScript line: j\\|2');
     for (const limit of LIMITS) expect(block).toMatch(limit);
   });
 
@@ -184,8 +184,23 @@ describe('renderMarkdownReport', () => {
       report((r) => (r.coverage = { journeys: [], unexercised: [], unreliable_files: [], unavailable: 'no <answer>' })),
     );
     expect(md).toContain('<summary>Coverage unavailable</summary>');
-    expect(md).toContain('no &lt;answer&gt;');
+    // Visible without opening the block: the reason can be that the PR needed a second start.
+    expect(md.slice(0, md.indexOf('<details>'))).toContain('Coverage unavailable: no &lt;answer&gt;.');
     expect(md).not.toMatch(/changed line/i);
+  });
+
+  it('never cuts the reason coverage is unavailable', () => {
+    const unavailable = `${'long reason '.repeat(20)}failing to start intermittently`;
+    const md = renderMarkdownReport(report((r) => (r.coverage = { journeys: [], unexercised: [], unreliable_files: [], unavailable })));
+    expect(md).toContain(`Coverage unavailable: ${unavailable}.`);
+  });
+
+  it('claims nothing about a change without JavaScript or TypeScript', () => {
+    const md = renderMarkdownReport(
+      report((r) => (r.coverage = { journeys: [{ journey_id: 'readme', touches_change: false }], unexercised: [], unreliable_files: [] })),
+    );
+    expect(md).toContain('<summary>No unexercised JavaScript or TypeScript changes found</summary>');
+    expect(md).toContain('Did not run a changed JavaScript or TypeScript line: readme');
   });
 
   it('caps a long coverage list', () => {
