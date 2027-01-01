@@ -158,6 +158,22 @@ describe('renderMarkdownReport', () => {
     expect(md).toContain('| a\\|1 | (ignore rule) | 3 |');
   });
 
+  it('says absent, not null, for an ignored field that was added or removed', () => {
+    const ignored = { journey_id: 'j', step_index: 2, path: 'body.x', reason: 'ignore_rule' as const };
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.suppressed_noise = [
+          { ...ignored, kind: 'added', base_a: null, candidate: 7 },
+          { ...ignored, kind: 'removed', base_a: 8, candidate: null },
+          { ...ignored, kind: 'changed', base_a: null, candidate: 9 },
+        ];
+      }),
+    );
+    expect(md).toContain('| (absent) | (ignore rule) | 7 |');
+    expect(md).toContain('| 8 | (ignore rule) | (absent) |');
+    expect(md).toContain('| null | (ignore rule) | 9 |');
+  });
+
   describe('declared changes', () => {
     const declared = { path: 'headers.<x>', change: 'added' as const, reason: 'a|b is meant' };
     const QUOTE = '  - declared: headers.&lt;x&gt; added: a\\|b is meant';

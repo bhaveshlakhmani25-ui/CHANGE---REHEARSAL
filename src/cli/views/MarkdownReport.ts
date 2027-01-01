@@ -95,7 +95,14 @@ function noiseBlock(report: RehearsalReport): string[] {
   if (items.length) {
     lines.push("| Journey | Step | Field | Base run 1 | Base run 2 (example) | PR |", "| --- | --- | --- | --- | --- | --- |");
     for (const n of items.slice(0, MAX_NOISE)) {
-      const cells = [nameOf(n.journey_id), display(n.step_index), n.path, display(n.base_a), n.reason === "ignore_rule" ? "(ignore rule)" : display(n.base_b), display(n.candidate)];
+      const cells = [
+        nameOf(n.journey_id),
+        display(n.step_index),
+        n.path,
+        n.kind === "added" ? ABSENT : display(n.base_a),
+        n.reason === "ignore_rule" ? "(ignore rule)" : display(n.base_b),
+        n.kind === "removed" ? ABSENT : display(n.candidate),
+      ];
       lines.push(`| ${cells.map(mdCell).join(" | ")} |`);
     }
     if (items.length > MAX_NOISE) lines.push(`| …and ${items.length - MAX_NOISE} more | | | | | |`);
