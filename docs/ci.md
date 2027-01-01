@@ -73,6 +73,7 @@ jobs:
 What it does:
 - **Noise check.** When `service.seedPath` is set, each journey runs a second time on base, so a run takes longer. Differences that base produces by itself are listed in a collapsed "Suppressed noise" block in the PR comment (see the README, "Noise").
 - **Declared changes.** A PR can list the differences it means to make in `.change-rehearsal/expected.json` (see the README, "Declare expected changes"). A declared change to a protected behavior does not fail the job. The comment lists it under "Intended, overriding protected behavior", so check that section before merging.
+- **Ignore rules.** `ignore` rules come from the base's `change-rehearsal.json`, so a PR can't add one to pass its own check (see the README, "Ignore a field").
 - **Base and PR refs.** On `pull_request`, the checkout is GitHub's merge commit (the PR merged into the target branch). The base is the target branch's tip, and the candidate is that merge result. The rehearsal therefore shows what merging this PR would change.
 - **When the engine can't run** (exit 2 or 3), the comment says so and shows the last lines of its error output, instead of leaving an older comment in place.
 - **Fork PRs.** The token is read-only, so the comment step can't post. That step is allowed to fail, and the job result still comes from the rehearsal.

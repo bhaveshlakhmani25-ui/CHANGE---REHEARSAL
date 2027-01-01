@@ -215,6 +215,23 @@ It replaces the PR's file, it does not add to it. An invalid file stops the run 
 
 **Remove entries once the PR is merged.** The file is read from every PR that contains it, so an entry left on the base branch also excuses later changes to that field.
 
+### Ignore a field
+
+If a field changes for reasons no PR controls, such as a value that rotates daily, add an `ignore` rule to `change-rehearsal.json`:
+
+```json
+"ignore": [
+  { "path": "headers.x-build-id", "reason": "changes with every build" }
+]
+```
+
+`path`, `reason` and the optional `journey` work as in a declared change.
+
+- Rules are read **only from the base ref**. A rule added in a PR does nothing until it is merged.
+- Ignored differences are still listed in the Markdown and JSON reports, with the suppressed noise.
+- If an ignored field is a protected one and it differs, the journey is **potentially affected**, not preserved.
+- The HTTP status cannot be ignored.
+
 ### Draft the config with `init`
 
 From this repo, point `init` at your service (use an absolute path):
