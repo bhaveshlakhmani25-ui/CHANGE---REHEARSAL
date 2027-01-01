@@ -177,6 +177,13 @@ export type AdvisorAnswer =
     }
   | { unavailable: string };
 
+/** A field that differs. base / candidate is undefined when the field is absent there. */
+export interface ChangedField {
+  path: string;
+  base: unknown;
+  candidate: unknown;
+}
+
 export interface BehavioralDiffRow {
   journey_id: string;
   journey_name: string;
@@ -195,6 +202,8 @@ export interface BehavioralDiffRow {
   note?: string;
   /** Declared expected changes that cover a difference in this row, whatever its verdict. */
   declarations?: MatchedDeclaration[];
+  /** Every difference left after noise and ignore rules; `overrides` lists the protected behaviors a declared one overrides. */
+  changed_fields?: (ChangedField & { declared?: true; overrides?: string[] })[];
   /** ID of the strongest protected behavior those declarations override. */
   overrides_protected_behavior?: string;
   /** IDs of every protected behavior those declarations override, strongest first. */
@@ -215,8 +224,8 @@ export interface RegressionEvidence {
   candidate_observation: Observation;
   reproduction_steps: string[];
   affected_files: string[];
-  /** The diverging step's differences, without suppressed noise and declared changes. base / candidate is undefined when the field is absent there. */
-  changed_fields?: { path: string; base: unknown; candidate: unknown }[];
+  /** The diverging step's differences, without suppressed noise and declared changes. */
+  changed_fields?: ChangedField[];
 }
 
 export interface Regression {

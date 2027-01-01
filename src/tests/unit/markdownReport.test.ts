@@ -339,6 +339,35 @@ describe('renderMarkdownReport', () => {
     });
   });
 
+  describe('changed fields outside regressions', () => {
+    const affected = (patch: Partial<BehavioralDiffRow>) =>
+      renderMarkdownReport(
+        report((r) => Object.assign(r.behavioral_diff_rows[1], { journey_name: 'Price', verdict: 'potentially_affected', ...patch })),
+      );
+
+    it('shows what really changed, and which of it was declared', () => {
+      const md = affected({
+        changed_fields: [
+          { path: 'body.a|b', base: 1, candidate: '<b>' },
+          { path: 'headers.etag', base: undefined, candidate: 'x', declared: true },
+          { path: 'body.gone', base: null, candidate: undefined },
+        ],
+      });
+      expect(md).toContain('- Price\n  - body.a\\|b: 1 → &lt;b&gt;\n  - body.gone: null → (absent)\n  - headers.etag: (absent) → x (declared)');
+    });
+
+    it('puts overriding fields first, lists a repeated change once, and counts what it leaves out', () => {
+      const plain = Array.from({ length: 12 }, (_, i) => ({ path: `body.f${i}`, base: 1, candidate: 2 }));
+      const md = affected({
+        verdict: 'intentional_change', overrides_protected_behavior: 'pb-1',
+        changed_fields: [...plain, ...plain, { path: 'body.stock', base: 1, candidate: 3, declared: true, overrides: ['pb-1'] }],
+      });
+      expect(md).toContain('overrides protected behavior pb-1\n  - body.stock: 1 → 3 (declared, overrides)\n  - body.f0: 1 → 2\n');
+      expect(md.match(/body\.f\d+: 1 → 2/g)).toHaveLength(7);
+      expect(md).toContain('  - …and 5 more fields');
+    });
+  });
+
   it('shows the note of a potentially affected journey', () => {
     const md = renderMarkdownReport(
       report((r) => {

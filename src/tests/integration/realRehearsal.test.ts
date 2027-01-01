@@ -73,6 +73,11 @@ describe('real ShopFlow rehearsal', () => {
       { journey: 'product-details', path: 'headers.cache-control', change: 'added', reason: 'product reads are now cacheable' },
     ]);
     expect(row('price-update-visible').declarations).toBeUndefined();
+    const cacheable = { path: 'headers.cache-control', base: undefined, candidate: 'public, max-age=60' };
+    expect(row('product-details').changed_fields).toEqual([{ ...cacheable, declared: true }]);
+    expect(row('price-update-visible').changed_fields).toContainEqual({ path: 'body.price', base: 12.5, candidate: 9.99 });
+    expect(row('price-update-visible').changed_fields).toContainEqual(cacheable);
+    expect(row('add-to-cart-and-checkout').changed_fields).toBeUndefined();
     expect(summary.declared_overrides).toBeUndefined();
 
     // The evidence is the real stale read: baseline sees stock 1, candidate still 3.
@@ -157,6 +162,9 @@ describe('real ShopFlow rehearsal', () => {
     expect(report.behavioral_diff_rows.find((r) => r.journey_id === 'inventory-visibility-after-update')).toMatchObject({
       verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness',
       overrides_protected_behaviors: ['pb-inventory-freshness'], declarations: everything,
+      changed_fields: expect.arrayContaining([
+        { path: 'body.stock', base: 1, candidate: 3, declared: true, overrides: ['pb-inventory-freshness'] },
+      ]),
     });
   }, 60_000);
 

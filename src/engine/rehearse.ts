@@ -44,6 +44,7 @@ import type {
   AdvisorAnswer,
   BehavioralDiffRow,
   BuildStatus,
+  ChangedField,
   EvidenceCapsule as UiCapsule,
   ExpectedChange,
   Journey,
@@ -291,6 +292,8 @@ export async function rehearse(
       const diff = comparison.differences.find((d) => d.scenarioId === row.scenario_id);
       if (diff?.note) row.note = diff.note;
       if (diff?.declarations) row.declarations = diff.declarations;
+      const plan = generation.plans.find((p) => p.id === row.scenario_id);
+      if (diff && plan && diff.stepResults.some((s) => s.fieldDiffs.length > 0)) row.changed_fields = toRowFields(diff, plan, behaviors);
       if (diff?.overridesProtectedBehavior) row.overrides_protected_behavior = diff.overridesProtectedBehavior;
       if (diff?.overridesProtectedBehaviors) row.overrides_protected_behaviors = diff.overridesProtectedBehaviors;
     }
@@ -439,12 +442,28 @@ async function runNoisePass(
 // ---------------------------------------------------------------------------
 
 /** An absent side is undefined, which is not the same as null. */
-function toChangedField(d: ObservationFieldDiff): { path: string; base: unknown; candidate: unknown } {
+function toChangedField(d: ObservationFieldDiff): ChangedField {
   return {
     path: contractPath(d.field),
     base: d.kind === 'added' ? undefined : d.baselineValue,
     candidate: d.kind === 'removed' ? undefined : d.candidateValue,
   };
+}
+
+/** Every difference of a journey, marked when it was declared and when that overrides a protected behavior. */
+function toRowFields(
+  diff: BehavioralDifferenceRecord,
+  plan: ScenarioPlan,
+  behaviors: BehaviorProtectedBehavior[],
+): NonNullable<BehavioralDiffRow['changed_fields']> {
+  return diff.stepResults.flatMap((step) => {
+    const undeclared = new Set(undeclaredFields(diff, step));
+    return step.fieldDiffs.map((f) => {
+      if (undeclared.has(f)) return toChangedField(f);
+      const overrides = violatedBehaviors(behaviors, plan, [{ ...step, fieldDiffs: [f] }]).map((b) => b.id);
+      return { ...toChangedField(f), declared: true as const, ...(overrides.length > 0 ? { overrides } : {}) };
+    });
+  });
 }
 
 function toSuppressedNoise(diff: BehavioralDifferenceRecord): SuppressedNoise[] {

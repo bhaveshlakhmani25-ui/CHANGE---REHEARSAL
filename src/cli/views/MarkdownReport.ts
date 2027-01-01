@@ -87,7 +87,23 @@ const advisorNote = (a: AdvisorAnswer): string =>
     : `${a.suggestion === "likely_intended" ? "likely intended" : "needs review"}; ` +
       `intent "${mdCell(a.intent_quote)}", field ${mdCell(a.field)}, diff "${mdCell(a.diff_quote)}"`);
 
-/** One bullet per journey, with the declarations that matched it quoted below. `textOf` returns escaped text. */
+/** What changed in a journey: overriding fields first, then undeclared ones. A change seen in several steps is listed once. */
+function fieldLines(r: BehavioralDiffRow): string[] {
+  const rank = (f: { declared?: true; overrides?: string[] }) => (f.overrides ? 0 : f.declared ? 2 : 1);
+  const lines = [...(r.changed_fields ?? [])]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((f) => {
+      const mark = f.overrides ? " (declared, overrides)" : f.declared ? " (declared)" : "";
+      return `  - ${mdCell(f.path)}: ${mdCell(display(f.base))} → ${mdCell(display(f.candidate))}${mark}`;
+    });
+  const unique = [...new Set(lines)];
+  return [
+    ...unique.slice(0, MAX_FIELDS),
+    ...(unique.length > MAX_FIELDS ? [`  - …and ${unique.length - MAX_FIELDS} more fields`] : []),
+  ];
+}
+
+/** One bullet per journey, with what changed and the declarations that matched it quoted below. `textOf` returns escaped text. */
 const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => (r.note ? mdCell(r.note) : "")) =>
   rows.flatMap((r) => {
     const text = textOf(r);
@@ -97,6 +113,7 @@ const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => (
     return [
       `- ${mdCell(r.journey_name)}${text ? `: ${text}` : ""}`,
       ...(r.advisor ? [`  - ${advisorNote(r.advisor)}`] : []),
+      ...fieldLines(r),
       ...[...overrides, ...others.slice(0, MAX_FIELDS)].map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
       ...(others.length > MAX_FIELDS ? [`  - …and ${others.length - MAX_FIELDS} more declared`] : []),
     ];

@@ -92,6 +92,28 @@
               }
             }
           },
+          "changed_fields": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Every difference left after noise and ignore rules. base or candidate is missing when the field is absent there.",
+            "items": {
+              "type": "object",
+              "required": ["path"],
+              "additionalProperties": false,
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "base": {},
+                "candidate": {},
+                "declared": { "type": "boolean", "const": true },
+                "overrides": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "IDs of the protected behaviors this declared change overrides.",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          },
           "overrides_protected_behavior": {
             "type": "string",
             "description": "ID of the strongest protected behavior those declarations override."
