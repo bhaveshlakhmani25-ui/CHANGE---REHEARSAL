@@ -409,7 +409,7 @@ async function loadExpectedChanges(
   }
   let declared: ExpectedChange[];
   try {
-    declared = await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE, journeyIds);
+    declared = await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE);
   } catch (err) {
     if (err instanceof EngineError && (err.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return { expectedChanges: [], stale: 0 };
     throw err;
@@ -418,7 +418,13 @@ async function loadExpectedChanges(
   const onBase = await readExpectedChanges(path.join(baseDir, EXPECTED_FILE), EXPECTED_FILE).catch(() => []);
   const key = (e: ExpectedChange) => JSON.stringify([e.journey, e.path, e.change, e.reason]);
   const merged = new Set(onBase.map(key));
-  const expectedChanges = declared.filter((e) => !merged.has(key(e)));
+  // Journeys are checked last: an old entry whose journey is gone must not stop every later PR.
+  const fresh = declared.map((e) => (merged.has(key(e)) ? undefined : e));
+  const unknown = fresh.flatMap((e, i) => (e?.journey !== undefined && !journeyIds.has(e.journey) ? [i] : []));
+  if (unknown.length > 0) {
+    throw new EngineError('BEHAVIOR_INVALID', `${EXPECTED_FILE} is invalid: ${unknown.map((i) => `[${i}]: journey is not a journey id at the base ref`).join('; ')}`);
+  }
+  const expectedChanges = fresh.filter((e) => e !== undefined);
   return { expectedChanges, stale: declared.length - expectedChanges.length };
 }
 

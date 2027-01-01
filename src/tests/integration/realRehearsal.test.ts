@@ -189,6 +189,13 @@ describe('real ShopFlow rehearsal', () => {
     expect(report.stale_declarations).toBeUndefined();
   }, 60_000);
 
+  it('ignores an entry already on base even when its journey no longer exists', async () => {
+    const old = JSON.stringify([{ ...everything[1], journey: 'renamed-since' }]);
+    const { report } = await rehearseDeclaring(old, {}, undefined, old);
+    expect(report.stale_declarations).toBe(1);
+    expect(report.summary.regressions).toBe(1);
+  }, 60_000);
+
   it('shows only the undeclared fields as evidence of a regression', async () => {
     // The declared fields make the write the widest step; the stale read after it is the regression.
     const declared = ['headers.cache-control', 'body.a', 'body.b', 'body.c'].map((p) => ({ path: p, change: 'added', reason: 'r' }));
