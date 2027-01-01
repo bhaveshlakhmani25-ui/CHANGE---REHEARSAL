@@ -140,6 +140,23 @@ npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache
 
 `--local` runs the engine inside the CLI process. Progress goes to stderr and the report to stdout, so `> rehearsal.md` captures just the report. The exit code says what happened: `1` regression, `4` a journey the PR broke, `2` the engine couldn't run, `0` clean.
 
+### Notes from a local model (optional)
+
+With [Ollama](https://ollama.com) running, a model can add a note to each regression and potentially affected journey:
+
+```bash
+npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local --out markdown \
+  --requirement "Add caching to Product API" --advisor ollama:<model>
+```
+
+- **It is never a verdict.** Notes are marked `advisor (not a verdict)` and don't change the verdicts, the summary or the exit code.
+- **It needs a stated intent:** `--requirement`, or a declared change that matched the journey. Without one the model is not asked.
+- **Notes can be missing.** An answer that doesn't quote the intent and the diff exactly is dropped. If Ollama can't be reached, the note says so.
+- **`--advisor` needs `--local`.** For a server, set `CHANGE_REHEARSAL_ADVISOR=ollama:<model>` where the server runs.
+- **Only Ollama is supported**, at `127.0.0.1:11434` unless `OLLAMA_HOST` is set. The code diff and the changed values are sent to that address, so keep it on your own machine.
+
+This has not been tried against a real Ollama yet, only against a fake one in the tests.
+
 ### Use it in CI
 
 [docs/ci.md](docs/ci.md) has a GitHub Actions workflow. It rehearses every pull request against its merge base, posts the Markdown report as a single PR comment that is updated on each push, writes it to the job summary, and fails the job on a regression or a broken journey.
@@ -304,7 +321,7 @@ Out of scope: performance and I/O regressions, security, non-HTTP side effects, 
 What's next:
 1. Hosted runs in a sandboxed microVM, so the website can rehearse a GitHub repo.
 2. A packaged GitHub Action and an npm release (today the [CI workflow](docs/ci.md) runs the CLI from a clone of this repo).
-3. Static impact analysis, and an LLM intent judge that is measured on labelled diffs before it is trusted.
+3. Static impact analysis, and measuring the local model's notes on labelled diffs before they are trusted with more.
 
 ## Built with IBM Bob
 
