@@ -83,6 +83,12 @@ describe("validateRunOptions", () => {
     expect(result.valid).toBe(true);
   });
 
+  it("fails when --expect is empty", () => {
+    const result = validateRunOptions({ ...VALID_OPTS, expect: " " });
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => e.includes("--expect"))).toBe(true);
+  });
+
   it("accumulates multiple errors", () => {
     const result = validateRunOptions({ repo: "", base: "", candidate: "", out: "table" });
     expect(result.valid).toBe(false);

@@ -22,7 +22,9 @@ import { pathToFileURL } from 'node:url';
 import { rehearse, BuildFailedError, type RehearseOutcome } from '../engine/rehearse.js';
 import { resolveRepoPath } from '../engine/demo/shopflow-repo.js';
 import { EngineError } from '../engine/errors.js';
+import { validateExpectedChanges } from '../engine/comparison/declarations.js';
 import type {
+  ExpectedChange,
   RehearsalStatusResponse,
   RerunRequest,
   RerunResponse,
@@ -66,7 +68,16 @@ export function parseStartRequest(body: unknown): StartRehearsalRequest {
       throw new HttpError(400, 'INVALID_INPUT_CONTRACT', `Invalid git ref: "${ref}"`);
     }
   }
-  return { ...req, ...(typeof b['pr_number'] === 'number' ? { pr_number: b['pr_number'] } : {}) };
+  const expected = b['expected_changes'];
+  const problems = expected === undefined ? [] : validateExpectedChanges(expected);
+  if (problems.length > 0) {
+    throw new HttpError(400, 'INVALID_INPUT_CONTRACT', `expected_changes is invalid: ${problems.join('; ')}`);
+  }
+  return {
+    ...req,
+    ...(typeof b['pr_number'] === 'number' ? { pr_number: b['pr_number'] } : {}),
+    ...(expected !== undefined ? { expected_changes: expected as ExpectedChange[] } : {}),
+  };
 }
 
 export function startRun(request: StartRehearsalRequest): StartRehearsalResponse {
@@ -94,6 +105,7 @@ export function startRun(request: StartRehearsalRequest): StartRehearsalResponse
           baseRef: request.base_ref,
           candidateRef: request.candidate_ref,
           ...(request.requirement ? { requirement: request.requirement } : {}),
+          ...(request.expected_changes ? { expectedChanges: request.expected_changes } : {}),
           runId,
         },
         (p) => Object.assign(run.status, p),
