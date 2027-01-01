@@ -136,7 +136,7 @@ describe("renderBehavioralDiffTable", () => {
           journey_id: "j", journey_name: "Stock", verdict: "intentional_change", is_expected_change: true,
           declarations: [{ path: "body.stock", change: "any", reason: "fine\u001b[2J" }], overrides_protected_behavior: "pb-1", overrides_protected_behaviors: ["pb-1", "pb-2"],
         }],
-        { total_journeys: 1, total_scenarios: 1, preserved: 0, intentional_changes: 1, regressions: 0, not_exercised: 0, potentially_affected: 0, declared_overrides: 1, verdict: "ready_to_merge" },
+        { total_journeys: 1, total_scenarios: 1, preserved: 0, intentional_changes: 1, regressions: 0, not_exercised: 0, potentially_affected: 0, declared_overrides: 1, verdict: "review_required" },
       );
       const text = log.mock.calls.flat().join("\n");
       expect(text).toContain("overrides protected behavior pb-1, pb-2");
@@ -166,7 +166,7 @@ describe("renderBehavioralDiffTable", () => {
 
   it("is ready to merge only when nothing needs a look", () => {
     expect(table({})).toContain("✓ No regressions — ready to merge");
-    const affected = table({ verdict: "potentially_affected" }, { potentially_affected: 1 });
+    const affected = table({ verdict: "potentially_affected" }, { potentially_affected: 1, verdict: "review_required" });
     expect(affected).toContain("No regressions, but review required");
     const broken = table({ verdict: "not_exercised", pr_broke: true }, { not_exercised: 1, pr_broke: 1, verdict: "build_failed" });
     expect(broken).toContain("✗ 1 journey broken by this PR");

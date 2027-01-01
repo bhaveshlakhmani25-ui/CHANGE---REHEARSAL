@@ -159,7 +159,7 @@ describe('real ShopFlow rehearsal', () => {
 
   it('lets the PR declare a protected change, loudly', async () => {
     const { report } = await rehearseDeclaring(JSON.stringify(everything));
-    expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
+    expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1, verdict: 'review_required' });
     expect(report.behavioral_diff_rows.find((r) => r.journey_id === 'inventory-visibility-after-update')).toMatchObject({
       verdict: 'intentional_change', overrides_protected_behavior: 'pb-inventory-freshness',
       overrides_protected_behaviors: ['pb-inventory-freshness'], declarations: everything,
@@ -185,7 +185,7 @@ describe('real ShopFlow rehearsal', () => {
     ['explicit declarations', JSON.stringify(everything), { expectedChanges: everything }],
   ])('keeps the declarations with %s', async (_name, onBase, extra) => {
     const { report } = await rehearseDeclaring(JSON.stringify(everything), extra, undefined, onBase);
-    expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
+    expect(report.summary).toMatchObject({ regressions: 0, declared_overrides: 1, verdict: 'review_required' });
     expect(report.stale_declarations).toBeUndefined();
   }, 60_000);
 

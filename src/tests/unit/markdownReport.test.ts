@@ -74,21 +74,6 @@ describe('renderMarkdownReport', () => {
     expect(md).not.toContain('###');
   });
 
-  it.each([
-    ['a journey is potentially affected', { verdict: 'potentially_affected' }],
-    ['a protected behavior is overridden', { verdict: 'intentional_change', overrides_protected_behavior: 'pb-1' }],
-  ] as [string, Partial<BehavioralDiffRow>][])('asks for a review when %s', (_name, patch) => {
-    const md = renderMarkdownReport(
-      report((r) => {
-        r.behavioral_diff_rows.forEach((row) => (row.verdict = 'preserved'));
-        Object.assign(r.behavioral_diff_rows[0], patch);
-        r.regressions = [];
-        r.summary = { ...r.summary, regressions: 0, verdict: 'ready_to_merge' };
-      }),
-    );
-    expect(md.split('\n')[0]).toBe('## Change Rehearsal: Review required');
-  });
-
   it('escapes journey values inside the regression table', () => {
     const md = renderMarkdownReport(
       report((r) => {
@@ -198,7 +183,7 @@ describe('renderMarkdownReport', () => {
     unexercised: [{ file: 'src/<b>|x.js', lines: [3, 4, 5, 9] }],
     unreliable_files: [] as string[],
   };
-  const LIMITS = [/Node services/, /transpiled or bundled/, /worker threads and cluster workers/, /after a response .* next journey/];
+  const LIMITS = [/Node services/, /transpiled or bundled/, /does not see worker threads\./, /after a response .* next journey/];
 
   it('lists the changed lines no journey ran, and the limits, in a collapsed block', () => {
     const md = renderMarkdownReport(report((r) => (r.coverage = coverage)));

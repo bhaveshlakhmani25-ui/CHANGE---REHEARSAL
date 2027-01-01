@@ -307,6 +307,10 @@ export async function rehearse(
     }
     const overrides = report.behavioral_diff_rows.filter((r) => r.overrides_protected_behavior).length;
     if (overrides > 0) report.summary.declared_overrides = overrides;
+    // Not a failure, but a person must look: every view and the JSON read this verdict.
+    if (report.summary.verdict === 'ready_to_merge' && (overrides > 0 || report.summary.potentially_affected > 0)) {
+      report.summary.verdict = 'review_required';
+    }
 
     const replays: Record<string, JourneyReplayDetail> = {};
     const capsules: Record<string, UiCapsule> = {};

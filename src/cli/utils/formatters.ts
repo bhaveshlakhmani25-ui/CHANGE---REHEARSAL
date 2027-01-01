@@ -24,11 +24,6 @@ export function overriddenBehaviors(row: BehavioralDiffRow): string[] {
   return row.overrides_protected_behaviors ?? (row.overrides_protected_behavior ? [row.overrides_protected_behavior] : []);
 }
 
-/** Whether a person must look at the report even though nothing in it is a regression. */
-export function needsReview(rows: BehavioralDiffRow[]): boolean {
-  return rows.some((r) => r.verdict === "potentially_affected" || overriddenBehaviors(r).length > 0);
-}
-
 export function verdictSymbol(verdict: Verdict): string {
   switch (verdict) {
     case "preserved":

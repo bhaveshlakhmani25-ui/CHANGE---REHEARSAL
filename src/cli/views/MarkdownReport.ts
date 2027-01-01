@@ -2,7 +2,7 @@
  * Markdown report for PR comments and GitHub job summaries.
  * Pure: report in, Markdown string out. Most urgent sections first; empty sections are omitted.
  */
-import { needsReview, overriddenBehaviors, reportNotices } from "../utils/formatters.js";
+import { overriddenBehaviors, reportNotices } from "../utils/formatters.js";
 import type { AdvisorAnswer, BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
 
 const MAX_CELL = 120;
@@ -214,7 +214,7 @@ function coverageBlock(report: RehearsalReport): string[] {
   if (didNotRun.length) lines.push(`Did not run a changed JavaScript or TypeScript line: ${capped(didNotRun, MAX_COVERAGE).join(", ")}`, "");
   return [
     ...lines,
-    "Limits: coverage works for JavaScript and TypeScript in Node services only. It cannot map transpiled or bundled code and does not see worker threads and cluster workers. Work a service does after a response is sent can be counted for the next journey.",
+    "Limits: coverage works for JavaScript and TypeScript in Node services only. It cannot map transpiled or bundled code and does not see worker threads. Work a service does after a response is sent can be counted for the next journey.",
     "",
     "</details>",
   ];
@@ -268,8 +268,7 @@ export function renderMarkdownReport(report: RehearsalReport): string {
   ].join(" · ");
 
   // The engine labels a PR-side crash build_failed; say what actually happened.
-  const verdict = s.verdict === "ready_to_merge" && needsReview(rows) ? "review_required" : s.verdict;
-  const headline = broken.length ? "Broken by this PR" : VERDICT_LABEL[verdict];
+  const headline = broken.length ? "Broken by this PR" : VERDICT_LABEL[s.verdict];
   const head = [`## Change Rehearsal: ${headline}`, "", counts];
   for (const notice of reportNotices(report)) head.push("", mdEscape(notice));
   // Not only in the collapsed block: the reason can be that the PR only started on a second try.

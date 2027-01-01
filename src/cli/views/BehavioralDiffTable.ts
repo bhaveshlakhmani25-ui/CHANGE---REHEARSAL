@@ -7,7 +7,7 @@
 import chalk from "chalk";
 import Table from "cli-table3";
 import type { BehavioralDiffRow, ReportSummary } from "../../shared/contracts.js";
-import { verdictSymbol, verdictLabel, confidenceLabel, needsReview, overriddenBehaviors, header, divider } from "../utils/formatters.js";
+import { verdictSymbol, verdictLabel, confidenceLabel, overriddenBehaviors, header, divider } from "../utils/formatters.js";
 
 export function renderBehavioralDiffTable(
   rows: BehavioralDiffRow[],
@@ -69,10 +69,10 @@ export function renderBehavioralDiffTable(
     }
   }
   console.log();
-  renderSummary(summary, needsReview(rows));
+  renderSummary(summary);
 }
 
-function renderSummary(summary: ReportSummary, review: boolean): void {
+function renderSummary(summary: ReportSummary): void {
   console.log(header("Summary"));
   console.log(divider(40));
   console.log(
@@ -94,7 +94,7 @@ function renderSummary(summary: ReportSummary, review: boolean): void {
   const broken = summary.pr_broke ?? 0;
   if (summary.regressions > 0) {
     console.log(chalk.red.bold(`  ✗ ${summary.regressions} regression${summary.regressions > 1 ? "s" : ""} detected`) + overrides);
-  } else if (!broken && (review || summary.verdict !== "ready_to_merge")) {
+  } else if (!broken && summary.verdict !== "ready_to_merge") {
     console.log(chalk.yellow.bold("  ? No regressions, but review required") + overrides);
   } else if (!broken) {
     console.log(chalk.green.bold("  ✓ No regressions — ready to merge"));

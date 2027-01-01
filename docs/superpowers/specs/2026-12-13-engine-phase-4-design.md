@@ -243,7 +243,7 @@ Expected location: `src/engine/comparison/noise.ts`, about 120 lines.
 **Limits, stated in the report.**
 - Node services only.
 - Wrong line numbers for transpiled or bundled code. A length check marks such files "coverage unreliable" rather than guessing. Source-map remapping is a follow-up.
-- Worker threads and cluster workers aren't seen.
+- Worker threads aren't seen. (Cluster workers are: measured while building.)
 
 **Legacy stub.** `src/engine/impact/analyzer.ts` is an unimplemented stub used only by the legacy pipeline. The builder removes it if nothing else uses it. It is not a second impact module next to the new one.
 
