@@ -246,7 +246,11 @@ async function runLocal(opts: RunOptions, expectedChanges?: ExpectedChange[]): P
 function emitReport(report: RehearsalReport, opts: RunOptions): number {
   if (opts.out === "json") console.log(JSON.stringify(report, null, 2));
   else if (opts.out === "markdown") console.log(renderMarkdownReport(report));
-  else renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
+  else {
+    renderBehavioralDiffTable(report.behavioral_diff_rows, report.summary);
+    // The reason can be that a service only started on a second try.
+    if (report.coverage?.unavailable) console.error(chalk.yellow(`Coverage unavailable: ${report.coverage.unavailable}`));
+  }
 
   const summaryFile = process.env["GITHUB_STEP_SUMMARY"];
   if (summaryFile) {
