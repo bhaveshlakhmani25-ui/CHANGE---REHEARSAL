@@ -148,6 +148,11 @@ describe('renderMarkdownReport', () => {
     expect(md.slice(0, md.indexOf('<details>'))).toContain('expected.json ignored because they are already on base: 2.');
   });
 
+  it('says outside any collapsed block that a seed step failed', () => {
+    const md = renderMarkdownReport(report((r) => Object.assign(r, { seed_failure: 'on <base>', noise_pass: { ran: true } })));
+    expect(md.slice(0, md.indexOf('<details>'))).toContain('Seed step failed: on &lt;base&gt;.');
+  });
+
   const noise = {
     journey_id: 'j|1', step_index: 2, path: 'body.<b>', kind: 'changed' as const,
     base_a: 'a|1', base_b: '</details>', candidate: 3, reason: 'base_unstable' as const,

@@ -177,6 +177,11 @@
         "skipped_reason": { "type": "string" }
       }
     },
+    "seed_failure": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Where the seed step failed, so journeys did not start from a known state."
+    },
     "stale_declarations": {
       "type": "integer",
       "minimum": 1,

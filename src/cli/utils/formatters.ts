@@ -8,6 +8,7 @@ import type { BehavioralDiffRow, RehearsalReport, Verdict, ConfidenceLevel, RunS
 /** What a reader must know about the run before trusting its verdicts. */
 export function reportNotices(report: RehearsalReport): string[] {
   return [
+    ...(report.seed_failure ? [`Seed step failed: ${report.seed_failure}.`] : []),
     ...(report.stale_declarations
       ? [`Entries in .change-rehearsal/expected.json ignored because they are already on base: ${report.stale_declarations}.`]
       : []),

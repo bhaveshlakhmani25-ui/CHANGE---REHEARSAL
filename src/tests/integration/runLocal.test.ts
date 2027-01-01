@@ -98,6 +98,11 @@ describe('run --out table', () => {
     expect(out.join('\n')).not.toContain('started again');
   });
 
+  it('says that a seed step failed', async () => {
+    await table({ seed_failure: 'for 1 of 4 journeys' });
+    expect(out.join('\n')).toContain('Seed step failed: for 1 of 4 journeys.');
+  });
+
   it('says how many declarations were already on base', async () => {
     await table({ stale_declarations: 1 });
     expect(out.join('\n')).toContain('expected.json ignored because they are already on base: 1.');

@@ -22,7 +22,7 @@ import type { ScenarioPlan } from './scenario/model.js';
 import type { BehaviorJourney, BehaviorProtectedBehavior } from './behavior/model.js';
 import { RehearsalExecutor } from './execution/executor.js';
 import { HttpAdapter } from './execution/http-adapter.js';
-import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
+import type { ExecutionTarget, PairedExecutionResult, ScenarioExecutionResult, StepExecutionResult } from './execution/model.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
 import { compareAll, violatedBehaviors } from './comparison/comparator.js';
 import { checkExpectedChanges, declares, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
@@ -206,9 +206,9 @@ export async function rehearse(
       await takeSnapshots();
     }
 
-    const { noise, pass: noisePass } = config.service.seedPath
+    const { noise, pass: noisePass, second } = config.service.seedPath
       ? await runNoisePass(executor, generation.plans, paired, targets.baseline, input.runId)
-      : { noise: [], pass: { ran: false, skipped_reason: `${CONFIG_FILE} has no service.seedPath, so base cannot be reset for a second run` } };
+      : { noise: [], second: [], pass: { ran: false, skipped_reason: `${CONFIG_FILE} has no service.seedPath, so base cannot be reset for a second run` } };
 
     onProgress({ ...builds, phase: 'comparing' });
     const comparisonInputs = generation.plans.map((plan, i) => ({
@@ -285,6 +285,14 @@ export async function rehearse(
           .catch(() => noCoverage(COVERAGE_NOT_MAPPED));
 
     report.noise_pass = noisePass;
+    if (config.service.seedPath) {
+      const failure = seedFailure({
+        base: paired.map((p) => p.baseline),
+        'the PR': paired.map((p) => p.candidate),
+        "base's second run": second,
+      });
+      if (failure) report.seed_failure = failure;
+    }
     if (stale > 0) report.stale_declarations = stale;
     const suppressed = comparison.differences.flatMap(toSuppressedNoise);
     if (suppressed.length > 0) report.suppressed_noise = suppressed;
@@ -410,6 +418,15 @@ async function loadExpectedChanges(
   return { expectedChanges, stale: declared.length - expectedChanges.length };
 }
 
+/** Where the seed step, the first of every journey, did not pass. The same failure on both sides is no difference. */
+function seedFailure(runs: Record<string, ScenarioExecutionResult[]>): string | undefined {
+  const failed = Object.entries(runs).flatMap(([where, results]) => {
+    const n = results.filter((r) => r.steps[0]?.status !== 'passed').length;
+    return n > 0 ? [`${where} (${n} of ${results.length} journeys)`] : [];
+  });
+  return failed.length > 0 ? `on ${failed.join(', ')}; state was not reset there, so these results are less reliable` : undefined;
+}
+
 /** Run every base journey again; each starts with the seed step, so only real noise differs. */
 async function runNoisePass(
   executor: RehearsalExecutor,
@@ -417,17 +434,20 @@ async function runNoisePass(
   paired: PairedExecutionResult[],
   baseline: ExecutionTarget,
   runId: string,
-): Promise<{ noise: NoiseMap[]; pass: NonNullable<RehearsalReport['noise_pass']> }> {
+): Promise<{ noise: NoiseMap[]; second: ScenarioExecutionResult[]; pass: NonNullable<RehearsalReport['noise_pass']> }> {
   const noise: NoiseMap[] = [];
-  if (plans.length === 0) return { noise, pass: { ran: false, skipped_reason: 'no journey has steps to run' } };
+  const runs: ScenarioExecutionResult[] = [];
+  if (plans.length === 0) return { noise, second: runs, pass: { ran: false, skipped_reason: 'no journey has steps to run' } };
   let unfinished = 0;
   for (const [i, plan] of plans.entries()) {
     const second = await executor.executeScenario(plan, baseline, runId);
+    runs.push(second);
     if (PR_BROKE_STATUSES.has(second.status) || second.steps[0]?.status !== 'passed') unfinished += 1;
     noise.push(learnNoise(paired[i].baseline, second));
   }
   return {
     noise,
+    second: runs,
     pass: {
       ran: unfinished < plans.length,
       ...(unfinished > 0

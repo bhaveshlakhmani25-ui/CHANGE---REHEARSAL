@@ -99,6 +99,7 @@ describe('real ShopFlow rehearsal', () => {
 
     // Fields base disagrees with itself on are listed, and appear nowhere as a difference.
     expect(outcome.report.noise_pass).toEqual({ ran: true });
+    expect(outcome.report.seed_failure).toBeUndefined();
     for (const noisy of ['body.served_at_ms', 'headers.x-request-id']) {
       expect(outcome.report.suppressed_noise).toContainEqual(
         expect.objectContaining({ path: noisy, kind: 'changed', reason: 'base_unstable' }),
@@ -285,6 +286,22 @@ describe('real ShopFlow rehearsal', () => {
     expect(report.suppressed_noise).toBeUndefined();
   }, 60_000);
 
+  it('says so when the seed step fails on both sides, where it is no difference', async () => {
+    const unseeded = await buildShopFlowRepo();
+    const file = path.join(unseeded, 'change-rehearsal.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    config.service.seedPath = '/TODO';
+    writeFileSync(file, JSON.stringify(config));
+    execFileSync('git', ['-C', unseeded, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'placeholder seed']);
+
+    const { report } = await rehearse({
+      repoPath: unseeded, baseRef: SHOPFLOW_BRANCHES.base, candidateRef: SHOPFLOW_BRANCHES.refactor, runId: 'CR-TEST-SEED',
+    });
+    expect(report.seed_failure).toBe(
+      "on base (4 of 4 journeys), the PR (4 of 4 journeys), base's second run (4 of 4 journeys); state was not reset there, so these results are less reliable",
+    );
+  }, 60_000);
+
   it('says why there was no noise pass when no journey has steps', async () => {
     const empty = await buildShopFlowRepo();
     const file = path.join(empty, 'change-rehearsal.json');
@@ -321,6 +338,7 @@ describe('real ShopFlow rehearsal', () => {
     expect(verdictOf(outcome, 'inventory-visibility-after-update')).toBe('regression');
     expect(outcome.report.noise_pass).toEqual({ ran: false, skipped_reason: expect.stringContaining('second run') });
     expect(outcome.report.suppressed_noise).toBeUndefined();
+    expect(outcome.report.seed_failure).toContain("base's second run (4 of 4 journeys)");
     // Coverage was taken before the second run, so losing base there costs nothing.
     expect(outcome.report.coverage?.unavailable).toBeUndefined();
     expect(outcome.report.coverage?.journeys).toHaveLength(4);

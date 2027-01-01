@@ -273,7 +273,7 @@ It writes `change-rehearsal.json` there, and will not replace an existing one wi
 
 - **Journeys:** one per GET route. Routes come from an OpenAPI or Swagger file (JSON or YAML) if it finds one, otherwise from Express or Fastify route calls. Routes with parameters are skipped.
 - **Start and health:** `npm start` if `package.json` has a `start` script, otherwise `node <main>`. The health path is `/health`, `/healthz` or `/status` if one is found.
-- **Left as TODO:** `seedPath` always, plus the start command, health path or journey path when it finds none. Set `seedPath` to your seed endpoint, or delete it if you have none. Don't run with the placeholder left in: the seed call fails, so state is not reset and noise is not checked.
+- **Left as TODO:** `seedPath` always, plus the start command, health path or journey path when it finds none. Set `seedPath` to your seed endpoint, or delete it if you have none. Don't run with the placeholder left in: the seed call fails, so state is not reset and noise is not checked. The report then says "Seed step failed".
 - **Not written:** `seed` and `protectedBehaviors`. Add protected behaviors yourself; without one, no difference can be a regression.
 
 It matches patterns, it does not run your code. It misses dynamically built routes and hand-written route tables. Prefixes from mounted routers and OpenAPI `servers` need fixing by hand.

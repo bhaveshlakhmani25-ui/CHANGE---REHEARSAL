@@ -299,6 +299,8 @@ export interface RehearsalReport {
   suppressed_noise?: SuppressedNoise[];
   /** Whether base was run a second time to find noise; the reason also covers journeys a pass could not finish. */
   noise_pass?: { ran: boolean; skipped_reason?: string };
+  /** Where the seed step failed, so journeys did not start from a known state; absent when it never did. */
+  seed_failure?: string;
   /** Entries of the PR's expected.json that were ignored because base already has them; absent when none. */
   stale_declarations?: number;
   /** When `unavailable` gives a reason, the lists are empty and mean nothing. */
