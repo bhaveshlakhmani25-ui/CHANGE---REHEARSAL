@@ -453,10 +453,22 @@ describe('3. Declared expected change → INTENTIONAL_CHANGE', () => {
     expect(deserializeDifferenceRecord(serializeDifferenceRecord(r)).overridesProtectedBehaviors).toEqual([total.id, freshness.id]);
   });
 
+  it('marks which declaration overrides which behavior', () => {
+    const r = compare(
+      { stock: 1, total: 1, x: 1 }, { stock: 3, total: 2, x: 2 },
+      [declare('body.x'), declare('body.stock'), declare('body.total')], [freshness, total],
+    );
+    expect(r.declarations).toEqual([
+      declare('body.x'),
+      { ...declare('body.stock'), overrides: [freshness.id] },
+      { ...declare('body.total'), overrides: [total.id] },
+    ]);
+  });
+
   it('still shows the override when something harmless is undeclared', () => {
     const r = compare({ stock: 1, x: 1 }, { stock: 3, x: 2 }, [declare('body.stock')], [freshness]);
     expect(r).toMatchObject({
-      verdict: 'POTENTIAL_DIFFERENCE', overridesProtectedBehavior: freshness.id, declarations: [declare('body.stock')],
+      verdict: 'POTENTIAL_DIFFERENCE', overridesProtectedBehavior: freshness.id, declarations: [{ ...declare('body.stock'), overrides: [freshness.id] }],
     });
   });
 

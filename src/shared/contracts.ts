@@ -25,6 +25,11 @@ export interface ExpectedChange {
   reason: string;
 }
 
+/** A declaration that matched, with the IDs of the protected behaviors it overrides (absent when none). */
+export interface MatchedDeclaration extends ExpectedChange {
+  overrides?: string[];
+}
+
 export interface StartRehearsalRequest {
   /** Absolute or relative path to the repository on disk */
   repo_path: string;
@@ -177,7 +182,7 @@ export interface BehavioralDiffRow {
   /** Why the verdict is not what the listed differences alone would give. */
   note?: string;
   /** Declared expected changes that cover a difference in this row, whatever its verdict. */
-  declarations?: ExpectedChange[];
+  declarations?: MatchedDeclaration[];
   /** ID of the strongest protected behavior those declarations override. */
   overrides_protected_behavior?: string;
   /** IDs of every protected behavior those declarations override, strongest first. */

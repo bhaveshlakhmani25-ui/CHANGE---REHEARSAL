@@ -82,7 +82,13 @@
                 "journey": { "type": "string", "minLength": 1 },
                 "path": { "type": "string", "minLength": 1 },
                 "change": { "type": "string", "enum": ["added", "removed", "changed", "any"] },
-                "reason": { "type": "string", "minLength": 1 }
+                "reason": { "type": "string", "minLength": 1 },
+                "overrides": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "IDs of the protected behaviors this declaration overrides.",
+                  "items": { "type": "string" }
+                }
               }
             }
           },

@@ -83,11 +83,13 @@ function regressionRows(g: Regression): string[] {
 const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => (r.note ? mdCell(r.note) : "")) =>
   rows.flatMap((r) => {
     const text = textOf(r);
-    const declared = r.declarations ?? [];
+    // The PR writes these, so the ones that override must not be pushed out of sight: first, and never capped.
+    const overrides = (r.declarations ?? []).filter((d) => d.overrides);
+    const others = (r.declarations ?? []).filter((d) => !d.overrides);
     return [
       `- ${mdCell(r.journey_name)}${text ? `: ${text}` : ""}`,
-      ...declared.slice(0, MAX_FIELDS).map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
-      ...(declared.length > MAX_FIELDS ? [`  - …and ${declared.length - MAX_FIELDS} more declared`] : []),
+      ...[...overrides, ...others.slice(0, MAX_FIELDS)].map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
+      ...(others.length > MAX_FIELDS ? [`  - …and ${others.length - MAX_FIELDS} more declared`] : []),
     ];
   });
 

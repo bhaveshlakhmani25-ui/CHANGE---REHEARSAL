@@ -58,7 +58,7 @@
  * Phase: R06
  */
 
-import type { ExpectedChange } from '../../shared/contracts.js';
+import type { ExpectedChange, MatchedDeclaration } from '../../shared/contracts.js';
 import type { PairedExecutionResult, ExecutionStatus } from '../execution/model.js';
 import type { ScenarioPlan } from '../scenario/model.js';
 import type { BehaviorProtectedBehavior, ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
@@ -180,16 +180,23 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
   // Differences the PR declared are not judged; the protected check still names a behavior they override.
   const isDeclared = (d: ObservationFieldDiff) => expectedChanges.some((e) => declares(e, journeyId, d));
   const judged = stepResults.map((sr) => ({ ...sr, fieldDiffs: sr.fieldDiffs.filter((d) => !isDeclared(d)) }));
-  const declarations = expectedChanges.filter((e) => allFieldDiffs.some((d) => declares(e, journeyId, d)));
-  const overridden = violatedBehaviors(
-    protectedBehaviors,
-    scenarioPlan,
-    stepResults.map((sr) => ({ ...sr, fieldDiffs: sr.fieldDiffs.filter(isDeclared) })),
-  );
+  const overriddenBy = (covers: (d: ObservationFieldDiff) => boolean) =>
+    violatedBehaviors(
+      protectedBehaviors,
+      scenarioPlan,
+      stepResults.map((sr) => ({ ...sr, fieldDiffs: sr.fieldDiffs.filter(covers) })),
+    ).map((b) => b.id);
+  const overridden = overriddenBy(isDeclared);
+  const declarations = expectedChanges
+    .filter((e) => allFieldDiffs.some((d) => declares(e, journeyId, d)))
+    .map((e): MatchedDeclaration => {
+      const overrides = overriddenBy((d) => declares(e, journeyId, d));
+      return overrides.length > 0 ? { ...e, overrides } : e;
+    });
   const declared = {
     ...(declarations.length > 0 ? { declarations } : {}),
     ...(overridden.length > 0
-      ? { overridesProtectedBehavior: overridden[0].id, overridesProtectedBehaviors: overridden.map((b) => b.id) }
+      ? { overridesProtectedBehavior: overridden[0], overridesProtectedBehaviors: overridden }
       : {}),
   };
 
