@@ -4,7 +4,7 @@
  * Covers all 25 required test areas:
  *  1.  Identical baseline/candidate → PRESERVED
  *  2.  Meaningful protected behavior change → REGRESSION
- *  3.  Explicit expected/intentional change → INTENTIONAL_CHANGE
+ *  3.  Declared expected change → INTENTIONAL_CHANGE
  *  4.  Uncertain difference → POTENTIAL_DIFFERENCE
  *  5.  Insufficient evidence → INCONCLUSIVE
  *  6.  Baseline missing observation
@@ -45,6 +45,7 @@ import {
 } from '../../engine/comparison/serialization.js';
 import type { ComparisonInput, BehavioralDifferenceRecord } from '../../engine/comparison/model.js';
 import type { PairedExecutionResult, ScenarioExecutionResult, StepExecutionResult, NormalizedObservation } from '../../engine/execution/model.js';
+import type { ExpectedChange } from '../../shared/contracts.js';
 import type { ScenarioPlan } from '../../engine/scenario/model.js';
 import type { BehaviorProtectedBehavior } from '../../engine/behavior/model.js';
 import { normalizeHttpObservation, normalizeDbObservation } from '../../engine/execution/normalization.js';
@@ -385,81 +386,200 @@ describe('2. Meaningful protected behavior change → REGRESSION', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Explicit expected/intentional change → INTENTIONAL_CHANGE
+// 3. Declared expected change → INTENTIONAL_CHANGE
 // ---------------------------------------------------------------------------
 
-describe('3. Explicit expected/intentional change → INTENTIONAL_CHANGE', () => {
-  it('produces INTENTIONAL_CHANGE when expectedInvariantSummary contains "intentional"', () => {
-    const plan = makePlan({
-      expectedInvariantSummary: 'intentional: stock is now sourced from new cache layer',
+describe('3. Declared expected change → INTENTIONAL_CHANGE', () => {
+  const J = journeyId('test-journey', 'Test journey description');
+  const declare = (path: string, change: ExpectedChange['change'] = 'changed', journey: string | undefined = J): ExpectedChange => ({
+    ...(journey ? { journey } : {}), path, change, reason: `${path} is meant to change`,
+  });
+  const freshness = makeBehavior('Inventory freshness', 'stock', 'latest write', 'contract_derived');
+  const total = makeBehavior('Order total', 'total', 'sum of items', 'confirmed');
+  const compare = (
+    base: Record<string, unknown>,
+    pr: Record<string, unknown>,
+    expectedChanges: ExpectedChange[],
+    protectedBehaviors: BehaviorProtectedBehavior[] = [],
+    plan: Partial<ScenarioPlan> = {},
+  ) =>
+    compareScenario({
+      pairedResult: makePaired(
+        [makeStepWithHttpObs('step-r06-001', 1, 200, base)],
+        [makeStepWithHttpObs('step-r06-001', 1, 200, pr, 'candidate')],
+      ),
+      scenarioPlan: makePlan(plan),
+      protectedBehaviors,
+      expectedChanges,
     });
 
-    const input: ComparisonInput = {
-      pairedResult: makePaired(
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { stock: 1 })],
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { stock: 3 }, 'candidate')],
-      ),
-      scenarioPlan: plan,
-      protectedBehaviors: [],
-    };
-
-    const result = compareScenario(input);
-    expect(result.verdict).toBe('INTENTIONAL_CHANGE');
+  it('is intentional when every difference is declared, and carries the declarations that matched', () => {
+    const version = declare('body.version');
+    const r = compare({ version: 1 }, { version: 2, extra: 1 }, [version, declare('body.extra', 'any', ''), declare('body.gone', 'removed')]);
+    expect(r.verdict).toBe('INTENTIONAL_CHANGE');
+    expect(r.declarations).toEqual([version, declare('body.extra', 'any', '')]);
+    expect(r.overridesProtectedBehavior).toBeUndefined();
+    expect(r.stepResults[0].fieldDiffs).toHaveLength(2);
+    expect(r.detail).toContain('body.version is meant to change');
   });
 
-  it('produces INTENTIONAL_CHANGE when expectedInvariantSummary contains "expected change"', () => {
-    const plan = makePlan({
-      expectedInvariantSummary: 'expected change: response format updated',
-    });
-
-    const input: ComparisonInput = {
-      pairedResult: makePaired(
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { price: 9.99 })],
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { price: 12.99 }, 'candidate')],
-      ),
-      scenarioPlan: plan,
-      protectedBehaviors: [],
-    };
-
-    const result = compareScenario(input);
-    expect(result.verdict).toBe('INTENTIONAL_CHANGE');
+  it('stays a potential difference while anything is undeclared, and blames only that', () => {
+    const r = compare({ version: 1, x: 1 }, { version: 2, x: 2 }, [declare('body.version')]);
+    expect(r.verdict).toBe('POTENTIAL_DIFFERENCE');
+    expect(r.declarations).toEqual([declare('body.version')]);
+    expect(r.summary).toContain('body.x');
+    expect(r.summary).not.toContain('body.version');
   });
 
-  it('produces INTENTIONAL_CHANGE for developer_declaration provenance with non-empty summary', () => {
-    const plan = makePlan({
-      expectedInvariantSummary: 'API contract updated for v2',
-      provenance: { confidence: 'confirmed', sourceKind: 'developer_declaration' },
-    });
-
-    const input: ComparisonInput = {
-      pairedResult: makePaired(
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { version: 'v1' })],
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { version: 'v2' }, 'candidate')],
-      ),
-      scenarioPlan: plan,
-      protectedBehaviors: [],
-    };
-
-    const result = compareScenario(input);
-    expect(result.verdict).toBe('INTENTIONAL_CHANGE');
+  it.each([
+    ['another journey', declare('body.version', 'changed', 'other')],
+    ['another kind', declare('body.version', 'added')],
+  ])('does not accept a declaration for %s', (_name, declaration) => {
+    const r = compare({ version: 1 }, { version: 2 }, [declaration]);
+    expect(r.verdict).toBe('POTENTIAL_DIFFERENCE');
+    expect(r.declarations).toBeUndefined();
   });
 
-  it('INTENTIONAL_CHANGE summary mentions "expected"', () => {
-    const plan = makePlan({
-      expectedInvariantSummary: 'intentional: updated inventory source',
+  it('may cover a protected field, and says which behavior it overrides', () => {
+    const r = compare({ stock: 1 }, { stock: 3 }, [declare('body.stock')], [freshness]);
+    expect(r).toMatchObject({ verdict: 'INTENTIONAL_CHANGE', overridesProtectedBehavior: freshness.id });
+  });
+
+  it('names every behavior it overrides, strongest first', () => {
+    const r = compare({ stock: 1, total: 1 }, { stock: 3, total: 2 }, [declare('body.stock'), declare('body.total')], [freshness, total]);
+    expect(r).toMatchObject({
+      verdict: 'INTENTIONAL_CHANGE', overridesProtectedBehavior: total.id, overridesProtectedBehaviors: [total.id, freshness.id],
+    });
+    expect(deserializeDifferenceRecord(serializeDifferenceRecord(r)).overridesProtectedBehaviors).toEqual([total.id, freshness.id]);
+  });
+
+  it('marks which declaration overrides which behavior', () => {
+    const r = compare(
+      { stock: 1, total: 1, x: 1 }, { stock: 3, total: 2, x: 2 },
+      [declare('body.x'), declare('body.stock'), declare('body.total')], [freshness, total],
+    );
+    expect(r.declarations).toEqual([
+      declare('body.x'),
+      { ...declare('body.stock'), overrides: [freshness.id] },
+      { ...declare('body.total'), overrides: [total.id] },
+    ]);
+  });
+
+  it('still shows the override when something harmless is undeclared', () => {
+    const r = compare({ stock: 1, x: 1 }, { stock: 3, x: 2 }, [declare('body.stock')], [freshness]);
+    expect(r).toMatchObject({
+      verdict: 'POTENTIAL_DIFFERENCE', overridesProtectedBehavior: freshness.id, declarations: [{ ...declare('body.stock'), overrides: [freshness.id] }],
+    });
+  });
+
+  it('stays a regression when another protected field is undeclared', () => {
+    const r = compare({ stock: 1, total: 1 }, { stock: 3, total: 2 }, [declare('body.stock')], [freshness, total]);
+    expect(r).toMatchObject({ verdict: 'REGRESSION', overridesProtectedBehavior: freshness.id });
+    expect(r.summary).toContain('Order total');
+    expect(r.detail).not.toContain('body.stock');
+  });
+
+  it('finds a violation behind a related difference that is none', () => {
+    const base = { a: { stock: null }, b: { stock: 1 } };
+    const pr = { a: {}, b: { stock: 3 } };
+    const unchanged = makeBehavior('Stock', 'stock', 'unchanged', 'contract_derived');
+    for (const behavior of [freshness, unchanged]) {
+      expect(compare(base, pr, [], [behavior]).verdict).toBe('REGRESSION');
+      expect(compare(base, pr, [declare('body.a.stock', 'any'), declare('body.b.stock')], [behavior]).overridesProtectedBehavior).toBe(behavior.id);
+      // null and absent are different values.
+      expect(compare({ stock: null }, {}, [], [behavior]).verdict).toBe('REGRESSION');
+    }
+  });
+
+  describe('a parent of the protected field', () => {
+    const item = (id: number) => ({ id, stock: 1 });
+    const dotted = makeBehavior('Freshness', 'body.product.stock', 'latest write', 'contract_derived');
+    it.each([
+      ['removed', { product: { stock: 1 } }, {}, 'body.product', freshness],
+      ['removed, with a dotted observable', { product: { stock: 1 } }, {}, 'body.product', dotted],
+      ['set to null', { product: { stock: 1 } }, { product: null }, 'body.product', freshness],
+      ['replaced by an array', { product: { stock: 1 } }, { product: [] }, 'body.product', freshness],
+      ['removed while the field holds an empty list', { product: { stock: [] } }, {}, 'body.product', freshness],
+      ['removed far above it', { a: { b: [{ stock: null }] } }, {}, 'body.a', freshness],
+      ['a removed list item', { items: [item(1), item(2)] }, { items: [item(1)] }, 'body.items', freshness],
+    ])('counts when it is %s, declared or not', (_name, base, pr, path, behavior) => {
+      expect(compare(base, pr, [], [behavior]).verdict).toBe('REGRESSION');
+      expect(compare(base, pr, [declare(path, 'any')], [behavior])).toMatchObject({
+        verdict: 'INTENTIONAL_CHANGE', overridesProtectedBehavior: behavior.id,
+      });
     });
 
-    const input: ComparisonInput = {
-      pairedResult: makePaired(
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { stock: 1 })],
-        [makeStepWithHttpObs('step-r06-001', 1, 200, { stock: 2 }, 'candidate')],
-      ),
-      scenarioPlan: plan,
-      protectedBehaviors: [],
-    };
+    it('counts when the whole body is replaced', () => {
+      const text = makeStepResult({
+        observations: [normalizeHttpObservation(500, { 'content-type': 'application/json' }, 'boom', 'synthetic:candidate')],
+      });
+      const r = compareScenario({
+        pairedResult: makePaired([makeStepWithHttpObs('step-r06-001', 1, 200, { stock: 1 })], [text]),
+        scenarioPlan: makePlan(),
+        protectedBehaviors: [freshness],
+        expectedChanges: [declare('body'), declare('status')],
+      });
+      expect(r).toMatchObject({ verdict: 'INTENTIONAL_CHANGE', overridesProtectedBehavior: freshness.id });
+    });
 
-    const result = compareScenario(input);
-    expect(result.summary.toLowerCase()).toMatch(/expected|intentional/);
+    it('does not count when it is only added, or holds no protected field', () => {
+      for (const [base, pr] of [
+        [{ items: [item(1)] }, { items: [item(1), item(2)] }],
+        [{}, { product: { stock: 1 } }],
+        [{ product: null }, { product: { stock: 1 } }],
+        [{ product: { name: 'x' } }, {}],
+      ]) {
+        expect(compare(base, pr, [], [makeBehavior('Freshness', 'stock', 'latest write', 'contract_derived')]).verdict).toBe('POTENTIAL_DIFFERENCE');
+      }
+    });
+  });
+
+  it.each<[string, string, Record<string, unknown>, Record<string, unknown>, string]>([
+    ['body.stock', 'another body field', { name: 'a' }, { name: 'b' }, 'POTENTIAL_DIFFERENCE'],
+    ['body.stock', 'another field that is removed', { name: 'a' }, {}, 'POTENTIAL_DIFFERENCE'],
+    ['headers.etag', 'a body field', { name: 'a' }, { name: 'b' }, 'POTENTIAL_DIFFERENCE'],
+    ['body.stock', 'the field itself', { stock: 1 }, { stock: 3 }, 'REGRESSION'],
+    ['Body.Stock', 'the field itself, in another case', { stock: 1 }, { stock: 3 }, 'REGRESSION'],
+    ['body.stock', 'the field further down', { product: { stock: 1 } }, { product: { stock: 3 } }, 'REGRESSION'],
+    ['body.stock', 'a removed parent', { product: { stock: 1 } }, {}, 'REGRESSION'],
+    ['body.product.stock', 'a replaced parent', { product: { stock: 1 } }, { product: null }, 'REGRESSION'],
+    ['body.items.unit_price', 'the field in a list', { items: [{ unit_price: 1 }] }, { items: [{ unit_price: 2 }] }, 'REGRESSION'],
+    ['body.items.unit_price', 'a neighbor in the list', { items: [{ qty: 1 }] }, { items: [{ qty: 2 }] }, 'POTENTIAL_DIFFERENCE'],
+    ['stock', 'a word observable', { stock: 1 }, { stock: 3 }, 'REGRESSION'],
+    ['response body unit_price', 'a sentence that names the body', { unit_price: 1 }, { unit_price: 2 }, 'REGRESSION'],
+  ])('observable "%s" and %s', (observable, _name, base, pr, verdict) => {
+    expect(compare(base, pr, [], [makeBehavior('Protected', observable, 'latest write', 'contract_derived')]).verdict).toBe(verdict);
+  });
+
+  it('cannot declare a missing step', () => {
+    const r = compareScenario({
+      pairedResult: makePaired(
+        [makeStepWithHttpObs('step-r06-001', 1, 200, { v: 1 }), makeStepWithHttpObs('s2', 2, 200, {})],
+        [makeStepWithHttpObs('step-r06-001', 1, 200, { v: 2 }, 'candidate')],
+      ),
+      scenarioPlan: makePlan(),
+      protectedBehaviors: [],
+      expectedChanges: [declare('body.v')],
+    });
+    expect(r.verdict).toBe('POTENTIAL_DIFFERENCE');
+  });
+
+  it('takes no intent from hint text or developer_declaration provenance', () => {
+    for (const plan of [
+      { expectedInvariantSummary: 'intentional: new cache layer' },
+      { expectedInvariantSummary: 'expected change: new format' },
+      { expectedInvariantSummary: 'v2', provenance: { confidence: 'confirmed', sourceKind: 'developer_declaration' } },
+    ] as Partial<ScenarioPlan>[]) {
+      expect(compare({ stock: 1 }, { stock: 3 }, [], [], plan).verdict).toBe('POTENTIAL_DIFFERENCE');
+      expect(compare({ stock: 1 }, { stock: 3 }, [], [freshness], plan).verdict).toBe('REGRESSION');
+    }
+  });
+
+  it('survives a serialization round trip', () => {
+    const r = compare({ stock: 1 }, { stock: 3 }, [declare('body.stock')], [freshness]);
+    expect(deserializeDifferenceRecord(serializeDifferenceRecord(r))).toMatchObject({
+      declarations: [declare('body.stock')], overridesProtectedBehavior: freshness.id,
+    });
   });
 });
 

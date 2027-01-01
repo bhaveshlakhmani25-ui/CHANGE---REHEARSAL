@@ -295,7 +295,8 @@ const validReport = {
     preserved: 1,
     intentional_changes: 0,
     regressions: 1,
-    not_exercised: 0
+    not_exercised: 0,
+    declared_overrides: 1
   },
   behavioral_diff_rows: [
     {
@@ -305,16 +306,45 @@ const validReport = {
       confidence_source: "test_derived",
       is_regression: true,
       regression_id: "reg-001",
-      evidence_ref: "obs-001"
+      evidence_ref: "obs-001",
+      advisor: { suggestion: "needs_review", intent_quote: "cache reads", field: "body.stock", diff_quote: "max-age=60" }
     },
     {
       journey_id: "jrn-002",
       journey_name: "product-browsing",
       verdict: "preserved",
       confidence_source: "confirmed",
-      is_regression: false
+      is_regression: false,
+      note: "protected field is unstable on base",
+      declarations: [{ journey: "jrn-002", path: "body.price", change: "changed", reason: "new price list", overrides: ["pb-001", "pb-002"] }],
+      changed_fields: [
+        { path: "body.price", base: 4, candidate: 5, declared: true, overrides: ["pb-001", "pb-002"] },
+        { path: "headers.etag", candidate: "x" }
+      ],
+      overrides_protected_behavior: "pb-001",
+      overrides_protected_behaviors: ["pb-001", "pb-002"]
     }
   ],
+  suppressed_noise: [
+    {
+      journey_id: "jrn-002",
+      step_index: 2,
+      path: "body.served_at_ms",
+      kind: "changed",
+      base_a: 1,
+      base_b: 2,
+      candidate: 3,
+      reason: "base_unstable"
+    }
+  ],
+  noise_pass: { ran: true },
+  stale_declarations: 1,
+  seed_failure: "on base (1 of 2 journeys)",
+  coverage: {
+    journeys: [{ journey_id: "jrn-002", touches_change: true }],
+    unexercised: [{ file: "src/server.js", lines: [12, 13] }],
+    unreliable_files: ["src/app.ts"]
+  },
   capsule_ref: {
     json_path: "rehearsal-report.json",
     markdown_path: "rehearsal-report.md"
@@ -336,6 +366,13 @@ rejectsInvalid(
   { ...validReport, exit_code: 5 },  // 5 not in [0,1,2,3]
   "Report with exit_code=5 is rejected"
 );
+
+const withAdvisor = (advisor) => ({
+  ...validReport,
+  behavioral_diff_rows: [{ ...validReport.behavioral_diff_rows[0], advisor }]
+});
+validatesOk(validate.report, withAdvisor({ unavailable: "Ollama did not answer in time" }), "Report with an unavailable advisor passes");
+rejectsInvalid(validate.report, withAdvisor({ suggestion: "merge" }), "Advisor note without its quotes is rejected");
 
 rejectsInvalid(
   validate.report,

@@ -120,7 +120,7 @@ function generatePlanFromJourney(
   }
 
   // Guard: resolve seed data
-  const seedDataRef = resolveSeedDataRef(journey.name);
+  const seedDataRef = journey.seedDataRef ?? resolveSeedDataRef(journey.name);
   if (!seedDataRef) {
     return {
       unexercised: {

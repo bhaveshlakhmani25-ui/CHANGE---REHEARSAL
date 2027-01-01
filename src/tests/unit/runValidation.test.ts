@@ -4,7 +4,7 @@
  * Tests the pure validation logic for the `run` command.
  * Does NOT require a running server.
  */
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { validateRunOptions, type RunOptions } from "../../cli/commands/run.js";
 
 const VALID_OPTS: RunOptions = {
@@ -81,6 +81,43 @@ describe("validateRunOptions", () => {
   it("passes when pr is a valid positive integer string", () => {
     const result = validateRunOptions({ ...VALID_OPTS, pr: "123" });
     expect(result.valid).toBe(true);
+  });
+
+  it("fails when --expect is empty", () => {
+    const result = validateRunOptions({ ...VALID_OPTS, expect: " " });
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => e.includes("--expect"))).toBe(true);
+  });
+
+  describe("advisor", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const local: RunOptions = { ...VALID_OPTS, local: true };
+
+    it("accepts ollama:<model> with --local", () => {
+      expect(validateRunOptions({ ...local, advisor: "ollama:llama3.1:8b" }).errors).toEqual([]);
+    });
+
+    it.each(["llama3.1:8b", "openai:gpt", "ollama:", ""])("rejects --advisor %j", (advisor) => {
+      expect(validateRunOptions({ ...local, advisor }).errors).toEqual(["--advisor must look like ollama:<model>."]);
+    });
+
+    it("checks CHANGE_REHEARSAL_ADVISOR only for a local run without --advisor", () => {
+      vi.stubEnv("CHANGE_REHEARSAL_ADVISOR", "gpt");
+      expect(validateRunOptions(local).errors).toEqual(["CHANGE_REHEARSAL_ADVISOR must look like ollama:<model>."]);
+      expect(validateRunOptions({ ...local, advisor: "ollama:m" }).valid).toBe(true);
+      expect(validateRunOptions(VALID_OPTS).valid).toBe(true);
+    });
+
+    it("treats an empty CHANGE_REHEARSAL_ADVISOR as not set", () => {
+      vi.stubEnv("CHANGE_REHEARSAL_ADVISOR", "");
+      expect(validateRunOptions(local).valid).toBe(true);
+    });
+
+    it("without --local, points to the variable on the server", () => {
+      const { errors } = validateRunOptions({ ...VALID_OPTS, advisor: "ollama:m" });
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain("set CHANGE_REHEARSAL_ADVISOR on the server");
+    });
   });
 
   it("accumulates multiple errors", () => {

@@ -3,11 +3,26 @@
  * Wraps chalk so that tests can swap to a no-color mode easily.
  */
 import chalk from "chalk";
-import type { Verdict, ConfidenceLevel, RunStatus, RehearsalPhase } from "../../shared/contracts.js";
+import type { BehavioralDiffRow, RehearsalReport, Verdict, ConfidenceLevel, RunStatus, RehearsalPhase } from "../../shared/contracts.js";
+
+/** What a reader must know about the run before trusting its verdicts. */
+export function reportNotices(report: RehearsalReport): string[] {
+  return [
+    ...(report.seed_failure ? [`Seed step failed: ${report.seed_failure}.`] : []),
+    ...(report.stale_declarations
+      ? [`Entries in .change-rehearsal/expected.json ignored because they are already on base: ${report.stale_declarations}.`]
+      : []),
+  ];
+}
 
 // ---------------------------------------------------------------------------
 // Verdict symbols and colors
 // ---------------------------------------------------------------------------
+
+/** Every protected behavior a row's declarations override. */
+export function overriddenBehaviors(row: BehavioralDiffRow): string[] {
+  return row.overrides_protected_behaviors ?? (row.overrides_protected_behavior ? [row.overrides_protected_behavior] : []);
+}
 
 export function verdictSymbol(verdict: Verdict): string {
   switch (verdict) {

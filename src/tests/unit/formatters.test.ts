@@ -4,8 +4,10 @@
  * Tests pure formatting functions for verdict symbols, labels, and phase display.
  * Does NOT require chalk ANSI output — tests the structural / non-empty correctness.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { renderBehavioralDiffTable } from "../../cli/views/BehavioralDiffTable.js";
 import chalk from "chalk";
+import type { BehavioralDiffRow, ReportSummary } from "../../shared/contracts.js";
 import {
   verdictSymbol,
   verdictLabel,
@@ -122,5 +124,59 @@ describe("PHASE_ORDER", () => {
 
   it("ends with completed", () => {
     expect(PHASE_ORDER[PHASE_ORDER.length - 1]).toBe("completed");
+  });
+});
+
+describe("renderBehavioralDiffTable", () => {
+  it("quotes declarations and names an override, without letting them write to the terminal", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      renderBehavioralDiffTable(
+        [{
+          journey_id: "j", journey_name: "Stock", verdict: "intentional_change", is_expected_change: true,
+          declarations: [{ path: "body.stock", change: "any", reason: "fine\u001b[2J" }], overrides_protected_behavior: "pb-1", overrides_protected_behaviors: ["pb-1", "pb-2"],
+        }],
+        { total_journeys: 1, total_scenarios: 1, preserved: 0, intentional_changes: 1, regressions: 0, not_exercised: 0, potentially_affected: 0, declared_overrides: 1, verdict: "review_required" },
+      );
+      const text = log.mock.calls.flat().join("\n");
+      expect(text).toContain("overrides protected behavior pb-1, pb-2");
+      expect(strip(text)).toContain("No regressions, but review required (1 journey overrides protected behavior)");
+      expect(text).toContain('"body.stock" any: "fine\\u001b[2J"');
+      expect(text).not.toContain("\u001b[2J");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  const table = (row: Partial<BehavioralDiffRow>, summary: Partial<ReportSummary> = {}) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      renderBehavioralDiffTable(
+        [{ journey_id: "j", journey_name: "Stock", verdict: "preserved", is_expected_change: false, ...row }],
+        {
+          total_journeys: 1, total_scenarios: 1, preserved: 0, intentional_changes: 0, regressions: 0, not_exercised: 0,
+          potentially_affected: 0, verdict: "ready_to_merge", ...summary,
+        },
+      );
+      return strip(log.mock.calls.flat().join("\n"));
+    } finally {
+      log.mockRestore();
+    }
+  };
+
+  it("is ready to merge only when nothing needs a look", () => {
+    expect(table({})).toContain("✓ No regressions — ready to merge");
+    const affected = table({ verdict: "potentially_affected" }, { potentially_affected: 1, verdict: "review_required" });
+    expect(affected).toContain("No regressions, but review required");
+    const broken = table({ verdict: "not_exercised", pr_broke: true }, { not_exercised: 1, pr_broke: 1, verdict: "build_failed" });
+    expect(broken).toContain("✗ 1 journey broken by this PR");
+    for (const text of [affected, broken]) expect(text).not.toContain("ready to merge");
+    expect(table({ verdict: "regression", pr_broke: true }, { regressions: 2, pr_broke: 2 })).toMatch(/2 regressions detected[^]*2 journeys broken by this PR/);
+  });
+
+  it("prints the note of a row, whatever its verdict", () => {
+    expect(table({ verdict: "potentially_affected", note: "protected field is unstable on base" })).toContain(
+      "Stock: protected field is unstable on base",
+    );
   });
 });

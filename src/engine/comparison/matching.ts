@@ -170,12 +170,12 @@ export function compareStepObservations(
 
       if (!b) {
         // Extra candidate observation (newly added in candidate)
-        diffs.push(...extractFieldDiffs(null, c.normalizedValue, keyLabel));
+        diffs.push(...extractFieldDiffs(undefined, c.normalizedValue, keyLabel));
         continue;
       }
       if (!c) {
         // Extra baseline observation (removed in candidate)
-        diffs.push(...extractFieldDiffs(b.normalizedValue, null, keyLabel));
+        diffs.push(...extractFieldDiffs(b.normalizedValue, undefined, keyLabel));
         continue;
       }
 
@@ -217,7 +217,9 @@ function recurseFieldDiff(
   b: unknown,
   path: string,
   acc: ObservationFieldDiff[],
+  reordered = false,
 ): void {
+  // undefined means absent here: JSON observations cannot hold it as a value.
   // Fast path: deep equality check
   if (isDeepEqual(a, b)) return;
 
@@ -229,7 +231,9 @@ function recurseFieldDiff(
     // Sort keys for deterministic output
     const sortedKeys = [...allKeys].sort();
     for (const key of sortedKeys) {
-      recurseFieldDiff(aObj[key], bObj[key], `${path}.${key}`, acc);
+      // Own keys only, so an inherited name such as "constructor" reads as absent.
+      const own = (o: Record<string, unknown>) => (Object.hasOwn(o, key) ? o[key] : undefined);
+      recurseFieldDiff(own(aObj), own(bObj), `${path}.${key}`, acc, reordered);
     }
     return;
   }
@@ -237,14 +241,27 @@ function recurseFieldDiff(
   // Both are arrays — compare element-by-element
   if (Array.isArray(a) && Array.isArray(b)) {
     const maxLen = Math.max(a.length, b.length);
+    const below = reordered || isReordered(a, b);
     for (let i = 0; i < maxLen; i++) {
-      recurseFieldDiff(a[i], b[i], `${path}[${i}]`, acc);
+      recurseFieldDiff(a[i], b[i], `${path}[${i}]`, acc, below);
     }
     return;
   }
 
   // One or both sides is null/missing/primitive — emit leaf diff
-  acc.push({ field: path, baselineValue: a ?? null, candidateValue: b ?? null });
+  acc.push({
+    field: path,
+    baselineValue: a ?? null,
+    candidateValue: b ?? null,
+    kind: a === undefined ? 'added' : b === undefined ? 'removed' : 'changed',
+    ...(reordered ? { reordered: true as const } : {}),
+  });
+}
+
+/** Field path without the `http_response.` prefix and array indexes; header names lower-cased. */
+export function contractPath(field: string): string {
+  const path = field.replace(/\[\d+\]/g, '').replace(/^http_response\./, '');
+  return path.startsWith('headers.') ? path.toLowerCase() : path;
 }
 
 // ---------------------------------------------------------------------------
@@ -277,6 +294,13 @@ function groupObservationsByKind(
     }
   }
   return groups;
+}
+
+/** Same length, different order, same elements. */
+function isReordered(a: unknown[], b: unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  const sorted = (list: unknown[]) => list.map((v) => JSON.stringify(canonicalize(v))).sort();
+  return !isDeepEqual(a, b) && isDeepEqual(sorted(a), sorted(b));
 }
 
 /**
