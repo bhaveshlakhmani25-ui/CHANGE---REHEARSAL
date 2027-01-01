@@ -7,10 +7,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { exitCodeForReport } from '../../cli/utils/exitCodes.js';
-import { rehearse, type RehearseOutcome } from '../../engine/rehearse.js';
+import { BuildFailedError, rehearse, type RehearseOutcome } from '../../engine/rehearse.js';
 import { buildShopFlowRepo, SHOPFLOW_BRANCHES } from '../../engine/demo/shopflow-repo.js';
+import * as runner from '../../engine/execution/local-runner.js';
 import * as coverage from '../../engine/impact/coverage.js';
 
+vi.mock('../../engine/execution/local-runner.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof runner>();
+  return { ...actual, startService: vi.fn(actual.startService) };
+});
 // The real module, wrapped so that a test can make one call fail.
 vi.mock('../../engine/impact/coverage.js', async (importOriginal) => {
   const actual = await importOriginal<typeof coverage>();
@@ -242,17 +247,52 @@ describe('real ShopFlow rehearsal', () => {
       expectUnavailable(await run(), 'the coverage could not be matched to the changed lines');
     }, 60_000);
 
-    it('a service that will not start with the coverage settings runs without them', async () => {
-      const picky = await buildShopFlowRepo();
-      const file = path.join(picky, 'change-rehearsal.json');
+    const commitAll = (dir: string) =>
+      execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'change']);
+    /** A demo repo whose base config starts the service with this command. */
+    const withStart = async (start: string) => {
+      const dir = await buildShopFlowRepo();
+      const file = path.join(dir, 'change-rehearsal.json');
       const config = JSON.parse(readFileSync(file, 'utf8'));
-      config.service.start = 'test -z "$NODE_V8_COVERAGE" && node server.mjs';
+      config.service.start = start;
       writeFileSync(file, JSON.stringify(config));
-      execFileSync('git', ['-C', picky, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'picky']);
+      commitAll(dir);
+      return dir;
+    };
+    /** A demo repo whose PR runs this code before its server starts. */
+    const withPrStartup = async (code: string) => {
+      const dir = await buildShopFlowRepo();
+      execFileSync('git', ['-C', dir, 'checkout', '-q', SHOPFLOW_BRANCHES.regression]);
+      const file = path.join(dir, 'server.mjs');
+      writeFileSync(file, `import fs from 'node:fs';\n${code}\n${readFileSync(file, 'utf8')}`);
+      commitAll(dir);
+      return dir;
+    };
+    const restarted = (who: string) =>
+      `${who} service did not start with coverage on and was started again without it; it may be failing to start intermittently`;
+
+    it('a service that will not start with the coverage settings runs without them, and the report says so', async () => {
+      expectUnavailable(await run(await withStart('test -z "$NODE_V8_COVERAGE" && node server.mjs')), restarted("the base version's"));
+    }, 60_000);
+
+    it('a service that hangs with the coverage settings runs without them, and the report says so', async () => {
+      const { startService: real } = await vi.importActual<typeof runner>('../../engine/execution/local-runner.js');
+      vi.mocked(runner.startService).mockImplementationOnce((dir, command, health, _timeout, env) => real(dir, command, health, 500, env));
       expectUnavailable(
-        await run(picky),
-        'a service did not answer the request for its coverage; only Node services that are still running can',
+        await run(await withStart('test -z "$NODE_V8_COVERAGE" || sleep 30; node server.mjs')),
+        restarted("the base version's"),
       );
+    }, 60_000);
+
+    it('a PR that fails to start only the first time is named in the report', async () => {
+      const flaky = await withPrStartup("if (!fs.existsSync('.started')) { fs.writeFileSync('.started', ''); process.exit(1); }");
+      expectUnavailable(await run(flaky), restarted("the PR's"));
+    }, 60_000);
+
+    it('a PR that never starts is still a failed build', async () => {
+      const error = await run(await withPrStartup('process.exit(1);')).catch((e) => e);
+      expect(error).toBeInstanceOf(BuildFailedError);
+      expect(error.side).toBe('candidate');
     }, 60_000);
   });
 

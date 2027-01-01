@@ -35,7 +35,7 @@ import {
 } from './impact/coverage.js';
 import { buildCapsule } from './evidence/capsule.js';
 import { buildReport, mapVerdict } from './evidence/report.js';
-import { EngineError } from './errors.js';
+import { EngineError, isEngineError } from './errors.js';
 import type {
   BuildStatus,
   EvidenceCapsule as UiCapsule,
@@ -95,6 +95,8 @@ export function prBrokenScenarioIds(paired: PairedExecutionResult[]): Set<string
 const COVERAGE_NOT_STARTED = 'coverage collection could not start';
 const COVERAGE_NOT_ANSWERED =
   'a service did not answer the request for its coverage; only Node services that are still running can';
+const coverageRestarted = (side: (typeof SIDES)[number]) =>
+  `${side === 'candidate' ? "the PR's" : "the base version's"} service did not start with coverage on and was started again without it; it may be failing to start intermittently`;
 const COVERAGE_NOT_MAPPED = 'the coverage could not be matched to the changed lines';
 
 const noCoverage = (unavailable: string): NonNullable<RehearsalReport['coverage']> => ({
@@ -152,10 +154,12 @@ export async function rehearse(
       try {
         const start = (env?: Record<string, string>) =>
           startService(trees[side].dir, config.service.start, config.service.healthPath, undefined, env);
-        const svc = await start(coverageLost ? undefined : collectors[side]?.env).catch((err) => {
-          // Coverage must not be what stops a service from starting, so one that exits gets a second try without it.
-          if (coverageLost || !(err instanceof EngineError && err.code === 'SERVICE_START_FAILED')) throw err;
-          return start();
+        const svc = await start(coverageLost ? undefined : collectors[side]?.env).catch(async (err) => {
+          // Coverage must not be what stops a service from starting, so it gets a second try without it.
+          if (coverageLost || !(isEngineError(err, 'SERVICE_START_FAILED') || isEngineError(err, 'SERVICE_HEALTH_CHECK_TIMEOUT'))) throw err;
+          const second = await start();
+          coverageLost = coverageRestarted(side);
+          return second;
         });
         services.push(svc);
         targets[side] = { kind: side, revision: refs[side], serviceBaseUrl: svc.baseUrl };
