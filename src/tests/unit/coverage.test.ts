@@ -280,6 +280,19 @@ describe('summarizeCoverage', () => {
     expect(report.unexercised).toEqual([]);
   });
 
+  it('credits a line that ran at startup and in a journey to that journey only', async () => {
+    const source = (n: number) => routesServer(`  '/a': () => helper(),\n  '/b': () => 'b',`, `function helper() {\n  return ${n};\n}\nhelper();`);
+    const report = await rehearseRoutes({ 'server.mjs': source(1) }, { 'server.mjs': source(2) }, ['/a', '/b']);
+    expect(report).toEqual({
+      journeys: [
+        { journey_id: '/a', touches_change: true },
+        { journey_id: '/b', touches_change: false },
+      ],
+      unexercised: [],
+      unreliable_files: [],
+    });
+  });
+
   it('counts an uncalled function or branch inside code that ran as not run', async () => {
     const handler = (n: number) => `  '/a': () => {
     const unused = () => {

@@ -237,9 +237,9 @@ export async function summarizeCoverage(input: {
       const missed: number[] = [];
       for (const { line, ran } of lines) {
         const [atStartup, ...inJourney] = ran;
+        const ranIn = side.journeys.filter((_, i) => inJourney[i]).map((j) => j.journeyId);
         // Code that runs only at startup (constants, route registration) can affect every journey.
-        const ids = atStartup ? journeyIds : side.journeys.filter((_, i) => inJourney[i]).map((j) => j.journeyId);
-        ids.forEach((id) => touching.add(id));
+        (atStartup && !ranIn.length ? journeyIds : ranIn).forEach((id) => touching.add(id));
         if (!ran.includes(true)) missed.push(line);
       }
       if (missed.length) unexercised.push({ file: sideName === 'baseline' ? `${file} (removed)` : file, lines: missed });
