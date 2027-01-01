@@ -17,8 +17,9 @@ const HEALTH_PATHS = ["/health", "/healthz", "/status"];
 
 const RECEIVER = String.raw`\b(?:app|router|fastify|server|\w+(?:App|Router))\s*\.\s*`;
 const QUOTED_PATH = String.raw`(['"\x60])(\/[^'"\x60\n]*)\1`;
-const GET_CALL = new RegExp(`${RECEIVER}get\\s*\\(\\s*${QUOTED_PATH}`, "g");
-const ROUTE_CALL = new RegExp(`${RECEIVER}route\\s*\\(\\s*(?=\\{)`, "g");
+const GENERIC = String.raw`\s*(?:<[^(]*>)?\s*`;
+const GET_CALL = new RegExp(`${RECEIVER}get${GENERIC}\\(\\s*${QUOTED_PATH}`, "g");
+const ROUTE_CALL = new RegExp(`${RECEIVER}route${GENERIC}\\(\\s*(?=\\{)`, "g");
 const STRING_OR_BRACE = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|[{}]/g;
 
 /** The object literal starting at `start`, so one route's method never pairs with the next one's url. */
@@ -40,7 +41,9 @@ function codeRoutes(source: string): string[] {
   for (const call of code.matchAll(ROUTE_CALL)) {
     const object = objectAt(code, call.index + call[0].length);
     const url = new RegExp(`\\burl\\s*:\\s*${QUOTED_PATH}`).exec(object);
-    if (url && /\bmethod\s*:\s*(\[[^\]]*)?['"`]GET['"`]/i.test(object)) routes.push(url[2]!);
+    // The first `method:` is the route's own; a later one belongs to the handler.
+    const method = /\bmethod\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/.exec(object)?.[1] ?? "";
+    if (url && /['"`]GET['"`]/i.test(method)) routes.push(url[2]!);
   }
   return routes;
 }

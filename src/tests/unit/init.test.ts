@@ -107,6 +107,7 @@ describe('init: route patterns', () => {
     write('src/b.mjs', `
       fastify.get('/z', h);
       fastify.route({ method: 'POST', url: '/posted', handler: h });
+      fastify.route({ method: 'POST', url: '/proxy', handler: () => fetch(u, { method: 'GET' }) });
       fastify.route({
         url: '/w',
         schema: { querystring: {} },
@@ -114,8 +115,9 @@ describe('init: route patterns', () => {
       });
       fastify.route({ method: ['GET', 'HEAD'], url: '/multi', handler: h });
     `);
+    write('src/c.ts', "fastify.get<{ Querystring: Q }>('/typed', h); fastify.route<R>({ method: 'GET', url: '/typed-route' });");
     const config = await init();
-    expect(paths(config)).toEqual(['/multi', '/w', '/x', '/y', '/z']);
+    expect(paths(config)).toEqual(['/multi', '/typed', '/typed-route', '/w', '/x', '/y', '/z']);
     expect(out.join('\n')).toContain('3 routes with parameters skipped');
   });
 
