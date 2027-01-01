@@ -498,14 +498,29 @@ function suppressedProtectedPaths(
       // there the word "body" must not match every noisy body field.
       const named = contractPath(b.observable.trim().toLowerCase());
       if (!/^(body|headers)\.[\w.-]+$/.test(named)) return isBehaviorViolated(b, [s.diff]);
-      const path = s.path.toLowerCase();
-      return (
-        path.startsWith(named) ||
-        named.startsWith(`${path}.`) ||
-        path.split('.').includes(named.slice(named.lastIndexOf('.') + 1))
-      );
+      return withBaseLeaves(s.diff).some((d) => {
+        const path = contractPath(d.field).toLowerCase();
+        return (
+          path.startsWith(named) ||
+          named.startsWith(`${path}.`) ||
+          path.split('.').includes(named.slice(named.lastIndexOf('.') + 1))
+        );
+      });
     });
   return [...new Set(suppressed.filter(isProtected).map((s) => s.path))];
+}
+
+/**
+ * The diff, plus one removal per leaf when base held an object or array there: matching reports
+ * only the parent, but every field below it went away. What the PR adds is not listed.
+ */
+function withBaseLeaves(diff: ObservationFieldDiff): ObservationFieldDiff[] {
+  const leaves = (value: unknown, field: string): ObservationFieldDiff[] =>
+    value !== null && typeof value === 'object' && Object.keys(value).length > 0
+      ? Object.entries(value).flatMap(([k, v]) => leaves(v, Array.isArray(value) ? `${field}[${k}]` : `${field}.${k}`))
+      : [{ field, baselineValue: value, candidateValue: null, kind: 'removed' }];
+  const { baselineValue } = diff;
+  return baselineValue !== null && typeof baselineValue === 'object' ? [diff, ...leaves(baselineValue, diff.field)] : [diff];
 }
 
 /**
@@ -531,7 +546,7 @@ function isBehaviorViolated(
   const expectedOutcomeLower = behavior.expectedOutcome.toLowerCase();
   const descriptionLower = behavior.description.toLowerCase();
 
-  for (const diff of diffs) {
+  for (const diff of diffs.flatMap(withBaseLeaves)) {
     const fieldLower = diff.field.toLowerCase();
 
     const fieldSegments = fieldLower.split(/[\.\[\]]+/).filter(Boolean);

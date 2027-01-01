@@ -471,6 +471,49 @@ describe('3. Declared expected change → INTENTIONAL_CHANGE', () => {
     }
   });
 
+  describe('a parent of the protected field', () => {
+    const item = (id: number) => ({ id, stock: 1 });
+    const dotted = makeBehavior('Freshness', 'body.product.stock', 'latest write', 'contract_derived');
+    it.each([
+      ['removed', { product: { stock: 1 } }, {}, 'body.product', freshness],
+      ['removed, with a dotted observable', { product: { stock: 1 } }, {}, 'body.product', dotted],
+      ['set to null', { product: { stock: 1 } }, { product: null }, 'body.product', freshness],
+      ['replaced by an array', { product: { stock: 1 } }, { product: [] }, 'body.product', freshness],
+      ['removed while the field holds an empty list', { product: { stock: [] } }, {}, 'body.product', freshness],
+      ['removed far above it', { a: { b: [{ stock: null }] } }, {}, 'body.a', freshness],
+      ['a removed list item', { items: [item(1), item(2)] }, { items: [item(1)] }, 'body.items', freshness],
+    ])('counts when it is %s, declared or not', (_name, base, pr, path, behavior) => {
+      expect(compare(base, pr, [], [behavior]).verdict).toBe('REGRESSION');
+      expect(compare(base, pr, [declare(path, 'any')], [behavior])).toMatchObject({
+        verdict: 'INTENTIONAL_CHANGE', overridesProtectedBehavior: behavior.id,
+      });
+    });
+
+    it('counts when the whole body is replaced', () => {
+      const text = makeStepResult({
+        observations: [normalizeHttpObservation(500, { 'content-type': 'application/json' }, 'boom', 'synthetic:candidate')],
+      });
+      const r = compareScenario({
+        pairedResult: makePaired([makeStepWithHttpObs('step-r06-001', 1, 200, { stock: 1 })], [text]),
+        scenarioPlan: makePlan(),
+        protectedBehaviors: [freshness],
+        expectedChanges: [declare('body'), declare('status')],
+      });
+      expect(r).toMatchObject({ verdict: 'INTENTIONAL_CHANGE', overridesProtectedBehavior: freshness.id });
+    });
+
+    it('does not count when it is only added, or holds no protected field', () => {
+      for (const [base, pr] of [
+        [{ items: [item(1)] }, { items: [item(1), item(2)] }],
+        [{}, { product: { stock: 1 } }],
+        [{ product: null }, { product: { stock: 1 } }],
+        [{ product: { name: 'x' } }, {}],
+      ]) {
+        expect(compare(base, pr, [], [makeBehavior('Freshness', 'stock', 'latest write', 'contract_derived')]).verdict).toBe('POTENTIAL_DIFFERENCE');
+      }
+    });
+  });
+
   it('cannot declare a missing step', () => {
     const r = compareScenario({
       pairedResult: makePaired(

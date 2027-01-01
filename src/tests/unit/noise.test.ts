@@ -363,6 +363,17 @@ describe('comparator with noise', () => {
       }
     });
 
+    it('notes an ignored parent of a protected field', () => {
+      for (const observable of ['stock', 'body.stock', 'body.product.stock']) {
+        for (const after of [{ product: null }, {}]) {
+          const r = pr(after, { product: { stock: 1 } }, [rule('body.product')], [behavior(observable)]);
+          expect(r).toMatchObject({ verdict: 'POTENTIAL_DIFFERENCE', note: IGNORED });
+          expect(r.summary).toContain('body.product');
+        }
+      }
+      expect(pr({}, { product: { name: 'x' } }, [rule('body.product')], [behavior('stock')]).verdict).toBe('PRESERVED');
+    });
+
     it('notes the unstable field first when another protected field is ignored, and names both', () => {
       const r = compare(
         body({ stock: 1, total: 1 }), body({ stock: 2, total: 1 }), body({ stock: 3, total: 2 }),
