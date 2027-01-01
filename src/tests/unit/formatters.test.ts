@@ -4,7 +4,8 @@
  * Tests pure formatting functions for verdict symbols, labels, and phase display.
  * Does NOT require chalk ANSI output — tests the structural / non-empty correctness.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { renderBehavioralDiffTable } from "../../cli/views/BehavioralDiffTable.js";
 import chalk from "chalk";
 import {
   verdictSymbol,
@@ -122,5 +123,26 @@ describe("PHASE_ORDER", () => {
 
   it("ends with completed", () => {
     expect(PHASE_ORDER[PHASE_ORDER.length - 1]).toBe("completed");
+  });
+});
+
+describe("renderBehavioralDiffTable", () => {
+  it("quotes declarations and names an override, without letting them write to the terminal", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      renderBehavioralDiffTable(
+        [{
+          journey_id: "j", journey_name: "Stock", verdict: "intentional_change", is_expected_change: true,
+          declarations: [{ path: "body.stock", change: "any", reason: "fine\u001b[2J" }], overrides_protected_behavior: "pb-1",
+        }],
+        { total_journeys: 1, total_scenarios: 1, preserved: 0, intentional_changes: 1, regressions: 0, not_exercised: 0, potentially_affected: 0, verdict: "ready_to_merge" },
+      );
+      const text = log.mock.calls.flat().join("\n");
+      expect(text).toContain("overrides protected behavior pb-1");
+      expect(text).toContain('"body.stock" any: "fine\\u001b[2J"');
+      expect(text).not.toContain("\u001b[2J");
+    } finally {
+      log.mockRestore();
+    }
   });
 });

@@ -195,7 +195,7 @@ export interface RegressionEvidence {
   candidate_observation: Observation;
   reproduction_steps: string[];
   affected_files: string[];
-  /** The diverging step's differences, without suppressed noise. base / candidate is undefined when the field is absent there. */
+  /** The diverging step's differences, without suppressed noise and declared changes. base / candidate is undefined when the field is absent there. */
   changed_fields?: { path: string; base: unknown; candidate: unknown }[];
 }
 

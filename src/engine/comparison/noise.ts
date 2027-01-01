@@ -1,5 +1,6 @@
 /**
  * Noise rules: fields the base revision disagrees with itself on, run to run, do not count against the PR.
+ * Neither do fields an ignore rule names.
  * Everything here errs towards showing a difference; a hidden regression is the worst outcome.
  */
 
@@ -81,10 +82,14 @@ export function learnNoise(baseA: ScenarioExecutionResult, baseB: ScenarioExecut
   return noise;
 }
 
-/** Move the diffs that noise explains out of the step results. The input is left untouched. */
+/**
+ * Move the diffs that noise explains, or an ignore rule names, out of the step results.
+ * Measured noise is the reason when both apply. The input is left untouched.
+ */
 export function splitNoise(
   steps: StepComparisonResult[],
   noise: NoiseMap,
+  isIgnored: (path: string) => boolean = () => false,
 ): { steps: StepComparisonResult[]; suppressed: SuppressedDiff[] } {
   const suppressed: SuppressedDiff[] = [];
   const kept = steps.map((step) => {
@@ -92,15 +97,15 @@ export function splitNoise(
     const fieldDiffs = step.fieldDiffs.filter((diff) => {
       const path = contractPath(diff.field);
       const key = noiseKey(step.stepId, path);
-      if (!candidates.has(diff) || !noise.has(key)) return true;
+      const isNoise = candidates.has(diff) && noise.has(key);
+      if (!isNoise && !isIgnored(path)) return true;
       suppressed.push({
         stepId: step.stepId,
         sequence: step.sequence,
         diff,
         path,
         baseA: diff.baselineValue,
-        baseB: noise.get(key),
-        reason: 'base_unstable',
+        ...(isNoise ? { baseB: noise.get(key), reason: 'base_unstable' } : { reason: 'ignore_rule' }),
       });
       return false;
     });

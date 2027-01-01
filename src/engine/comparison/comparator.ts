@@ -63,7 +63,7 @@ import type { PairedExecutionResult, ExecutionStatus } from '../execution/model.
 import type { ScenarioPlan } from '../scenario/model.js';
 import type { BehaviorProtectedBehavior, ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import { deterministicId } from '../behavior/ids.js';
-import { declares } from './declarations.js';
+import { coversField, declares } from './declarations.js';
 import { contractPath, matchSteps } from './matching.js';
 import { splitNoise, type SuppressedDiff } from './noise.js';
 import type {
@@ -130,7 +130,7 @@ const INFRASTRUCTURE_FAILURE_STATUSES: ReadonlySet<ExecutionStatus> = new Set([
  * @returns A single deterministic BehavioralDifferenceRecord
  */
 export function compareScenario(input: ComparisonInput): BehavioralDifferenceRecord {
-  const { pairedResult, scenarioPlan, protectedBehaviors, expectedChanges = [] } = input;
+  const { pairedResult, scenarioPlan, protectedBehaviors, expectedChanges = [], ignore = [] } = input;
   const { baseline, candidate } = pairedResult;
 
   const journeyId = scenarioPlan.traceability.sourceJourneyId;
@@ -162,10 +162,11 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
   // Step 2: Match steps deterministically
   // -------------------------------------------------------------------------
 
-  // Noise goes first, so every later rule sees only the diffs that count.
+  // Noise and ignore rules go first, so every later rule sees only the diffs that count.
   const { steps: stepResults, suppressed } = splitNoise(
     matchSteps(baseline.steps, candidate.steps),
     input.noise ?? new Map(),
+    (path) => ignore.some((rule) => coversField(rule, journeyId, path)),
   );
 
   // -------------------------------------------------------------------------
@@ -191,11 +192,14 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
     ...(overridden ? { overridesProtectedBehavior: overridden.id } : {}),
   };
 
-  // A protected field that base cannot reproduce was not checked, so the journey is not preserved.
+  // A protected field that base cannot reproduce, or that is ignored, was not checked, so the journey is not preserved.
   // Only an undeclared regression on what is left says more.
-  const unstable = unstableProtectedPaths(protectedBehaviors, scenarioPlan, suppressed);
+  const uncheckedPaths = (reason: SuppressedDiff['reason']) =>
+    suppressedProtectedPaths(protectedBehaviors, scenarioPlan, suppressed.filter((s) => s.reason === reason)).join(', ');
+  const unstable = uncheckedPaths('base_unstable');
+  const ignored = uncheckedPaths('ignore_rule');
   if (
-    unstable.length > 0 &&
+    (unstable || ignored) &&
     findRegressionBehavior(protectedBehaviors, scenarioPlan, judged) === null
   ) {
     return makeRecord({
@@ -204,14 +208,19 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
       plan: scenarioPlan,
       protectedBehaviors,
       verdict: 'POTENTIAL_DIFFERENCE',
-      summary: `Protected field is unstable on base: ${unstable.join(', ')}`,
+      summary: [
+        ...(unstable ? [`Protected field is unstable on base: ${unstable}`] : []),
+        ...(ignored ? [`Protected field is covered by an ignore rule: ${ignored}`] : []),
+      ].join('; '),
       detail:
-        `Two runs of base returned different values for ${unstable.join(', ')}, so the PR value cannot be judged.\n` +
+        (unstable ? `Two runs of base returned different values for ${unstable}, so the PR value cannot be judged.\n` : '') +
+        (ignored ? `An ignore rule covers ${ignored}, so the PR value was not judged.\n` : '') +
         buildPotentialDetail(judged, baseline.status, candidate.status),
       stepResults,
       suppressed,
       declared,
-      note: 'protected field is unstable on base',
+      // One note: what was measured on base outranks what a rule says. The summary names both.
+      note: unstable ? 'protected field is unstable on base' : 'protected field is covered by an ignore rule',
       baselineStatus: baseline.status,
       candidateStatus: candidate.status,
     });
@@ -233,7 +242,7 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
         verdict: 'PRESERVED',
         summary: 'Baseline and candidate observations are equivalent.',
         detail: suppressed.length
-          ? `All ${stepResults.length} step(s) match, apart from ${suppressed.length} difference(s) in fields that also vary between two runs of base.`
+          ? `All ${stepResults.length} step(s) match, apart from ${suppressed.length} difference(s) in ${suppressedFields(suppressed)}.`
           : `All ${stepResults.length} step(s) produced identical normalized observations.`,
         stepResults,
         suppressed,
@@ -252,7 +261,7 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
         verdict: 'PRESERVED',
         summary: 'Both sides failed with equivalent observations.',
         detail: suppressed.length
-          ? `Application-level failure observed on both sides; the ${suppressed.length} difference(s) are in fields that also vary between two runs of base.`
+          ? `Application-level failure observed on both sides; the ${suppressed.length} difference(s) are in ${suppressedFields(suppressed)}.`
           : 'Application-level failure observed on both sides with identical normalized observations.',
         stepResults,
         suppressed,
@@ -477,7 +486,7 @@ function behaviorsLinkedTo(behaviors: BehaviorProtectedBehavior[], plan: Scenari
 }
 
 /** Suppressed contract paths that a linked behavior watches, at any confidence. */
-function unstableProtectedPaths(
+function suppressedProtectedPaths(
   behaviors: BehaviorProtectedBehavior[],
   plan: ScenarioPlan,
   suppressed: SuppressedDiff[],
@@ -704,6 +713,14 @@ function selectPrimaryBehavior(
 // ---------------------------------------------------------------------------
 // Summary / detail builders
 // ---------------------------------------------------------------------------
+
+function suppressedFields(suppressed: SuppressedDiff[]): string {
+  const has = (reason: SuppressedDiff['reason']) => suppressed.some((s) => s.reason === reason);
+  return [
+    ...(has('base_unstable') ? ['fields that also vary between two runs of base'] : []),
+    ...(has('ignore_rule') ? ['fields covered by an ignore rule'] : []),
+  ].join(' or ');
+}
 
 function buildDiffSummary(stepResults: StepComparisonResult[]): string {
   const allDiffs = stepResults.flatMap((sr) => sr.fieldDiffs);

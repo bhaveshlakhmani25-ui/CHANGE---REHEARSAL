@@ -59,6 +59,14 @@ export function renderBehavioralDiffTable(
   }
 
   console.log(table.toString());
+  for (const row of rows.filter((r) => r.declarations)) {
+    const override = row.overrides_protected_behavior;
+    console.log(`  ${row.journey_name}${override ? chalk.yellow(`: intended: overrides protected behavior ${override}`) : ""}`);
+    // Quoted as JSON, so text from the PR cannot send control codes to the terminal.
+    for (const d of row.declarations ?? []) {
+      console.log(chalk.dim(`    declared: ${JSON.stringify(d.path)} ${d.change}: ${JSON.stringify(d.reason)}`));
+    }
+  }
   console.log();
   renderSummary(summary);
 }

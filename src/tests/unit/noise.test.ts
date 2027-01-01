@@ -4,6 +4,7 @@ import { serializeDifferenceRecord, deserializeDifferenceRecord } from '../../en
 import type { BehavioralDifferenceRecord } from '../../engine/comparison/model.js';
 import { normalizeHttpObservation } from '../../engine/execution/normalization.js';
 import type { ExecutionStatus, ScenarioExecutionResult, StepExecutionResult } from '../../engine/execution/model.js';
+import type { IgnoreRule } from '../../engine/comparison/declarations.js';
 import { learnNoise, splitNoise } from '../../engine/comparison/noise.js';
 import { compareScenario } from '../../engine/comparison/comparator.js';
 import type { BehaviorProtectedBehavior } from '../../engine/behavior/model.js';
@@ -223,7 +224,7 @@ describe('comparator with noise', () => {
     confidence: 'contract_derived', provenance: { confidence: 'contract_derived' }, relatedJourneyIds: ['j'], ...patch,
   });
   /** Base returns `a` then `b`; the PR returns `pr`. */
-  function compare(a: Step, b: Step, pr: Step, protectedBehaviors: BehaviorProtectedBehavior[], expectedChanges?: ExpectedChange[]) {
+  function compare(a: Step, b: Step, pr: Step, protectedBehaviors: BehaviorProtectedBehavior[], expectedChanges?: ExpectedChange[], ignore?: IgnoreRule[]) {
     const baseline = { ...journey(a), status: (a.status ?? 200) >= 400 ? 'failed' : 'passed' } as ScenarioExecutionResult;
     const candidate = { ...journey(pr), status: (pr.status ?? 200) >= 400 ? 'failed' : 'passed' } as ScenarioExecutionResult;
     return compareScenario({
@@ -235,6 +236,7 @@ describe('comparator with noise', () => {
       protectedBehaviors,
       noise: learnNoise(baseline, journey(b)),
       expectedChanges,
+      ignore,
     });
   }
   const body = (b: unknown, status?: number): Step => ({ body: b, status });
@@ -315,6 +317,61 @@ describe('comparator with noise', () => {
   it('keeps other fields of the same object out of a dotted observable', () => {
     const at = (n: number) => body({ items: [{ price: 1, at: n }] });
     expect(compare(at(1), at(2), at(3), [behavior('body.items[0].price')]).verdict).toBe('PRESERVED');
+  });
+
+  describe('ignore rules', () => {
+    const IGNORED = 'protected field is covered by an ignore rule';
+    const rule = (path: string, journey?: string): IgnoreRule => ({ path, reason: 'rotates daily', ...(journey ? { journey } : {}) });
+    const pr = (b: unknown, a: unknown, rules: IgnoreRule[], pbs: BehaviorProtectedBehavior[] = [], declared?: ExpectedChange[]) =>
+      compare(body(a), body(a), body(b), pbs, declared, rules);
+
+    it('suppresses a matching difference of any kind and keeps the rest', () => {
+      const r = pr({ day: 'tue', added: 1, x: 2 }, { day: 'mon', x: 1 }, [rule('body.day', 'j'), rule('body.added')]);
+      expect(r.verdict).toBe('POTENTIAL_DIFFERENCE');
+      expect(r.suppressed).toMatchObject([
+        { path: 'body.added', reason: 'ignore_rule' },
+        { path: 'body.day', baseA: 'mon', reason: 'ignore_rule', diff: { candidateValue: 'tue' } },
+      ]);
+      expect(r.stepResults.flatMap((s) => s.fieldDiffs.map((d) => d.field))).toEqual(['http_response.body.x']);
+    });
+
+    it('preserves a journey that differs only there, and does not blame base for it', () => {
+      const r = pr({ day: 2 }, { day: 1 }, [rule('body.day')]);
+      expect(r.verdict).toBe('PRESERVED');
+      expect(r.detail).toContain('ignore rule');
+      expect(r.detail).not.toContain('two runs of base');
+    });
+
+    it('applies only to its journey and its exact path', () => {
+      expect(pr({ day: 2 }, { day: 1 }, [rule('body.day', 'other')]).verdict).toBe('POTENTIAL_DIFFERENCE');
+      expect(pr({ day: 2 }, { day: 1 }, [rule('body')]).verdict).toBe('POTENTIAL_DIFFERENCE');
+    });
+
+    it('never preserves a journey whose protected field is ignored, even when the field is declared', () => {
+      const declared: ExpectedChange[] = [
+        { path: 'body.stock', change: 'any', reason: 'r' },
+        { path: 'body.x', change: 'any', reason: 'r' },
+      ];
+      for (const r of [
+        pr({ stock: 3 }, { stock: 1 }, [rule('body.stock')], [behavior('stock')]),
+        pr({ stock: 3, x: 2 }, { stock: 1, x: 1 }, [rule('body.stock')], [behavior('stock')], declared),
+      ]) {
+        expect(r).toMatchObject({ verdict: 'POTENTIAL_DIFFERENCE', note: IGNORED });
+        expect(r.summary).toContain('body.stock');
+        expect(r.detail).not.toContain('Two runs of base');
+        expect(r.overridesProtectedBehavior).toBeUndefined();
+      }
+    });
+
+    it('notes the unstable field first when another protected field is ignored, and names both', () => {
+      const r = compare(
+        body({ stock: 1, total: 1 }), body({ stock: 2, total: 1 }), body({ stock: 3, total: 2 }),
+        [behavior('stock'), behavior('total')], undefined, [rule('body.total'), rule('body.stock')],
+      );
+      expect(r).toMatchObject({ verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE });
+      expect(r.suppressed?.map((s) => [s.path, s.reason])).toEqual([['body.stock', 'base_unstable'], ['body.total', 'ignore_rule']]);
+      expect(r.summary).toMatch(/body\.stock.*body\.total/);
+    });
   });
 
   it('recognises a dotted observable whose field name has several words', () => {

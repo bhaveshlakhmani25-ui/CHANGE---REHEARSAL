@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { declares, readExpectedChanges, validateExpectedChanges } from '../../engine/comparison/declarations.js';
+import { validateConfig } from '../../engine/rehearsal-config.js';
 import { EngineError } from '../../engine/errors.js';
 import type { ExpectedChange } from '../../shared/contracts.js';
 
@@ -86,5 +87,29 @@ describe('readExpectedChanges', () => {
   it('reports a file it cannot read', async () => {
     await expect(readExpectedChanges(tmpdir(), 'expected.json')).rejects.toThrow('expected.json could not be read');
     await expect(readExpectedChanges(path.join(tmpdir(), 'cr-nope.json'), 'expected.json')).rejects.toThrow(EngineError);
+  });
+});
+
+describe('validateConfig: ignore', () => {
+  const rule = { journey: 'j', path: 'body.day', reason: 'rotates daily' };
+  const errorsFor = (ignore: unknown) =>
+    validateConfig({ service: { start: 'x', healthPath: '/h' }, journeys: [{ id: 'j', name: 'J', steps: [] }], ignore });
+
+  it('accepts rules with and without a journey', () => {
+    expect(errorsFor([rule, { path: 'headers.etag', reason: 'r' }])).toEqual([]);
+  });
+
+  it.each([
+    ['a rule list that is not an array', {}, 'ignore must be an array'],
+    ['a null rule', [null], 'ignore[0]'],
+    ['no reason', [rule, { path: 'body.day' }], 'ignore[1]: reason'],
+    ['no path', [{ reason: 'r' }], 'ignore[0]: path'],
+    ['an unknown journey', [{ ...rule, journey: 'nope' }], 'ignore[0]: journey'],
+    ['a misspelled field', [{ path: 'body.day', reason: 'r', jouney: 'j' }], 'ignore[0]: has an unknown field'],
+    ['status', [{ ...rule, path: 'status' }], 'status cannot be ignored'],
+    ['status by its full path', [{ ...rule, path: 'http_response.status' }], 'status cannot be ignored'],
+    ['the whole response, status included', [{ ...rule, path: 'http_response' }], 'status cannot be ignored'],
+  ])('rejects %s', (_name, ignore, message) => {
+    expect(errorsFor(ignore)).toEqual([expect.stringContaining(message)]);
   });
 });

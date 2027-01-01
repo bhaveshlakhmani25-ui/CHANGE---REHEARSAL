@@ -78,8 +78,17 @@ function regressionRows(g: Regression): string[] {
   return shown;
 }
 
-const bullets = (rows: BehavioralDiffRow[]) =>
-  rows.map((r) => `- ${mdCell(r.journey_name)}${r.note ? `: ${mdCell(r.note)}` : ""}`);
+/** One bullet per journey, with the declarations that matched it quoted below. */
+const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => r.note) =>
+  rows.flatMap((r) => {
+    const text = textOf(r);
+    const declared = r.declarations ?? [];
+    return [
+      `- ${mdCell(r.journey_name)}${text ? `: ${mdCell(text)}` : ""}`,
+      ...declared.slice(0, MAX_FIELDS).map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
+      ...(declared.length > MAX_FIELDS ? [`  - …and ${declared.length - MAX_FIELDS} more declared`] : []),
+    ];
+  });
 
 /** Collapsed block: what was not counted against the PR, and how far to trust that. */
 function noiseBlock(report: RehearsalReport): string[] {
@@ -92,7 +101,14 @@ function noiseBlock(report: RehearsalReport): string[] {
   if (items.length) {
     lines.push("| Journey | Step | Field | Base run 1 | Base run 2 (example) | PR |", "| --- | --- | --- | --- | --- | --- |");
     for (const n of items.slice(0, MAX_NOISE)) {
-      const cells = [nameOf(n.journey_id), display(n.step_index), n.path, display(n.base_a), display(n.base_b), display(n.candidate)];
+      const cells = [
+        nameOf(n.journey_id),
+        display(n.step_index),
+        n.path,
+        n.kind === "added" ? ABSENT : display(n.base_a),
+        n.reason === "ignore_rule" ? "(ignore rule)" : display(n.base_b),
+        n.kind === "removed" ? ABSENT : display(n.candidate),
+      ];
       lines.push(`| ${cells.map(mdCell).join(" | ")} |`);
     }
     if (items.length > MAX_NOISE) lines.push(`| …and ${items.length - MAX_NOISE} more | | | | | |`);
@@ -166,12 +182,14 @@ export function renderMarkdownReport(report: RehearsalReport): string {
   const rows = report.behavioral_diff_rows;
   const byVerdict = (v: BehavioralDiffRow["verdict"]) => rows.filter((r) => r.verdict === v && !r.pr_broke);
   const broken = rows.filter((r) => r.pr_broke);
+  const overriding = rows.filter((r) => r.overrides_protected_behavior);
 
   const counts = [
     `${s.total_journeys} journeys`,
     `${s.regressions} regressions`,
     ...(broken.length ? [`${broken.length} broken by PR`] : []),
     `${s.intentional_changes} intended`,
+    ...(s.declared_overrides ? [`${s.declared_overrides} overriding protected behavior`] : []),
     `${s.potentially_affected} potentially affected`,
     // A broken row keeps verdict not_exercised in the engine; count it only as broken.
     `${s.not_exercised - broken.filter((r) => r.verdict === "not_exercised").length} not exercised`,
@@ -199,8 +217,13 @@ export function renderMarkdownReport(report: RehearsalReport): string {
         ]
       : [],
   );
+  // Listed by override, not verdict: a journey with other open differences overrides the behavior just the same.
+  section(
+    "Intended, overriding protected behavior",
+    bullets(overriding, (r) => `intended: overrides protected behavior ${r.overrides_protected_behavior}`),
+  );
   section("Potentially affected", bullets(byVerdict("potentially_affected")));
-  section("Intended changes", bullets(byVerdict("intentional_change")));
+  section("Intended changes", bullets(byVerdict("intentional_change").filter((r) => !overriding.includes(r))));
   section("Not exercised", bullets(byVerdict("not_exercised")));
 
   out.push(
