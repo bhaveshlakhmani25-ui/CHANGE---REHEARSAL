@@ -105,7 +105,7 @@ export function startRun(request: StartRehearsalRequest): StartRehearsalResponse
           baseRef: request.base_ref,
           candidateRef: request.candidate_ref,
           ...(request.requirement ? { requirement: request.requirement } : {}),
-          ...(request.expected_changes ? { expectedChanges: request.expected_changes } : {}),
+          ...(request.expected_changes ? { expectedChanges: request.expected_changes, expectedChangesSource: 'expected_changes' } : {}),
           runId,
         },
         (p) => Object.assign(run.status, p),

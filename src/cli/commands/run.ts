@@ -227,7 +227,7 @@ async function runLocal(opts: RunOptions, expectedChanges?: ExpectedChange[]): P
         baseRef: opts.base.trim(),
         candidateRef: opts.candidate.trim(),
         ...(opts.requirement?.trim() ? { requirement: opts.requirement.trim() } : {}),
-        ...(expectedChanges ? { expectedChanges } : {}),
+        ...(expectedChanges ? { expectedChanges, expectedChangesSource: `--expect ${opts.expect}` } : {}),
         runId: `CR-LOCAL-${Date.now()}`,
       },
       (p) => console.error(chalk.dim(`· ${p.phase}`)),

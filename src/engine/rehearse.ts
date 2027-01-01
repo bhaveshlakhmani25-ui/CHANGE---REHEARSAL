@@ -58,6 +58,8 @@ export interface RehearseInput {
   requirement?: string;
   /** Replaces the PR's own .change-rehearsal/expected.json when given, even if empty. */
   expectedChanges?: unknown;
+  /** What to call them in an error, e.g. "--expect changes.json". */
+  expectedChangesSource?: string;
   runId: string;
 }
 
@@ -340,7 +342,7 @@ export async function rehearse(
 
 /** Explicit declarations if given, else the PR's own file, else none. */
 async function loadExpectedChanges(input: RehearseInput, candidateDir: string, journeyIds: Set<string>): Promise<ExpectedChange[]> {
-  if (input.expectedChanges !== undefined) return checkExpectedChanges(input.expectedChanges, 'expected changes', journeyIds);
+  if (input.expectedChanges !== undefined) return checkExpectedChanges(input.expectedChanges, input.expectedChangesSource ?? 'expected changes', journeyIds);
   try {
     return await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE, journeyIds);
   } catch (err) {

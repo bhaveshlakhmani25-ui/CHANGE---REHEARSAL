@@ -96,6 +96,18 @@ describe('engine API server', () => {
     }
   });
 
+  it('names expected_changes when a journey in it does not exist', async () => {
+    const expected_changes = [{ journey: 'SECRET', path: 'body.stock', change: 'any', reason: 'r' }];
+    const start = await api<StartRehearsalResponse>('/api/rehearsals', {
+      method: 'POST',
+      body: JSON.stringify({ repo_path: 'ShopFlow', base_ref: 'main', candidate_ref: 'feature/product-cache', expected_changes }),
+    });
+    const final = await waitForRun(start.body.run_id);
+    expect(final.status).toBe('failed');
+    expect(final.error).toContain('expected_changes is invalid: [0]: journey');
+    expect(final.error).not.toContain('SECRET');
+  }, 30_000);
+
   it('applies expected_changes, and keeps them for a rerun', async () => {
     const expected_changes = [{ path: 'body.stock', change: 'changed', reason: 'stale reads are fine' }];
     const start = await api<StartRehearsalResponse>('/api/rehearsals', {
