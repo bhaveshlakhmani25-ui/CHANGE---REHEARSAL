@@ -2,7 +2,7 @@
  * Markdown report for PR comments and GitHub job summaries.
  * Pure: report in, Markdown string out. Most urgent sections first; empty sections are omitted.
  */
-import type { BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
+import type { AdvisorAnswer, BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
 
 const MAX_CELL = 120;
 const MAX_FIELDS = 8;
@@ -78,8 +78,19 @@ function regressionRows(g: Regression): string[] {
   return shown;
 }
 
+/** The quotes were written by a model that read untrusted text. */
+const advisorNote = (a: AdvisorAnswer): string =>
+  "advisor (not a verdict): " +
+  ("unavailable" in a
+    ? `unavailable, ${mdCell(a.unavailable)}`
+    : `${a.suggestion === "likely_intended" ? "likely intended" : "needs review"}; ` +
+      `intent "${mdCell(a.intent_quote)}", field ${mdCell(a.field)}, diff "${mdCell(a.diff_quote)}"`);
+
 const bullets = (rows: BehavioralDiffRow[]) =>
-  rows.map((r) => `- ${mdCell(r.journey_name)}${r.note ? `: ${mdCell(r.note)}` : ""}`);
+  rows.flatMap((r) => [
+    `- ${mdCell(r.journey_name)}${r.note ? `: ${mdCell(r.note)}` : ""}`,
+    ...(r.advisor ? [`  - ${advisorNote(r.advisor)}`] : []),
+  ]);
 
 /** Collapsed block: what was not counted against the PR, and how far to trust that. */
 function noiseBlock(report: RehearsalReport): string[] {
@@ -189,6 +200,9 @@ export function renderMarkdownReport(report: RehearsalReport): string {
     "Broken by this PR",
     broken.map((r) => `- ${mdCell(r.journey_name)}: base ran it; the PR timed out or dropped the connection`),
   );
+  const regressionNotes = rows.flatMap((r) =>
+    r.verdict === "regression" && r.advisor ? [`- ${mdCell(r.journey_name)}: ${advisorNote(r.advisor)}`] : [],
+  );
   section(
     "Regressions",
     report.regressions.length
@@ -196,6 +210,7 @@ export function renderMarkdownReport(report: RehearsalReport): string {
           "| Journey | Protected behavior | Field | Base | PR |",
           "| --- | --- | --- | --- | --- |",
           ...report.regressions.flatMap(regressionRows),
+          ...(regressionNotes.length ? ["", ...regressionNotes] : []),
         ]
       : [],
   );
