@@ -44,8 +44,8 @@ Change Rehearsal is built to surface the second sentence, not the first.
 | Verdict | Meaning |
 |---|---|
 | **Preserved** | Both builds behave the same. |
-| **Intentional change** | Behavior moved, and the stated intent says it should. |
-| **Regression** | Behavior moved and nothing in the intent explains it. |
+| **Intentional change** | Behavior moved, and the PR [declared](#declare-expected-changes) every difference. |
+| **Regression** | A protected behavior moved, and the PR did not declare it. |
 | **Potentially affected** | The change touches this path, but no scenario proved it either way. |
 | **Not exercised** | No scenario reached it — a coverage gap, reported out loud. |
 
@@ -81,7 +81,7 @@ Rehearsing `main` → `feature/product-cache` on the real engine gives one of ea
 
 - **Update Inventory Stock → Regression.** After setting stock to 1, baseline returns `stock: 1` but the candidate still serves the cached `stock: 3`. The protected behavior is contract-derived, so this is a regression.
 - **Price Change Visible → Potentially affected.** Same stale-cache bug, but the protected behavior is only inferred, so the engine won't call it a regression.
-- **Fetch Product Details → Intentional change.** The new `Cache-Control` header was declared as expected.
+- **Fetch Product Details → Intentional change.** The branch declares the new `Cache-Control` header in `.change-rehearsal/expected.json`.
 - **Add Item and Checkout → Preserved.**
 - **User Login → Not exercised.** No scenario covers it, and the report says so.
 
@@ -176,8 +176,44 @@ Add a `change-rehearsal.json` to your repository. The engine reads it **from the
 - **`service.start`** runs in a fresh git worktree for each side, with `PORT` set to a free port. **`seedPath`** (optional) is called with `seed` before each journey so both sides start from the same state. It also makes the second base run of the [noise pass](#noise) possible.
 - **Verdicts** come from deterministic rules; no LLM decides anything:
   - A difference on a protected behavior's `observable` field is a **regression** when the behavior's `confidence` is `contract_derived` or stronger. With `inferred` confidence it is only **potentially affected**.
-  - In a journey with no protected behavior linked, a step `expect` hint containing `intentional:` marks differences in that journey as expected.
+  - A difference the PR [declared](#declare-expected-changes) is expected. If every difference in a journey is declared, the journey is an **intentional change**.
+  - `--requirement` text and step `expect` hints never decide a verdict.
 - Requests are HTTP/JSON. Transport headers such as `Date` are ignored, and timestamps and UUIDs in bodies are normalized.
+
+### Declare expected changes
+
+When a PR changes behavior on purpose, list the changed fields in `.change-rehearsal/expected.json` and commit it with the PR:
+
+```json
+[
+  {
+    "journey": "product-details",
+    "path": "headers.cache-control",
+    "change": "added",
+    "reason": "product reads are now cacheable"
+  }
+]
+```
+
+- **`path`** is the exact field, without list positions: `body.items.price`, `headers.cache-control`, `status`. There are no wildcards.
+- **`change`** is `added`, `removed`, `changed` or `any`.
+- **`reason`** is required, and the report quotes it.
+- **`journey`** is a journey id from the base config. Leave it out to cover every journey.
+
+Differences you did not declare are judged as before, so an undeclared regression in the same journey is still a regression. A timeout or dropped connection cannot be declared.
+
+You can declare a change to a protected behavior. It then no longer fails the run, but the report lists it under "Intended, overriding protected behavior" with the behavior's id and your reason. Review those entries like code.
+
+To use another file instead of the one in the PR, pass `--expect` with an absolute path:
+
+```bash
+npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache --local \
+  --expect /path/to/expected.json --out markdown
+```
+
+It replaces the PR's file, it does not add to it. An invalid file stops the run with an error.
+
+**Remove entries once the PR is merged.** The file is read from every PR that contains it, so an entry left on the base branch also excuses later changes to that field.
 
 ### Draft the config with `init`
 
