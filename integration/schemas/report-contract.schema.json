@@ -89,6 +89,28 @@
           "overrides_protected_behavior": {
             "type": "string",
             "description": "ID of the protected behavior those declarations override."
+          },
+          "advisor": {
+            "description": "A local model's note on the difference. Never changes a verdict.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["suggestion", "intent_quote", "field", "diff_quote"],
+                "additionalProperties": false,
+                "properties": {
+                  "suggestion": { "type": "string", "enum": ["likely_intended", "needs_review"] },
+                  "intent_quote": { "type": "string", "minLength": 1 },
+                  "field": { "type": "string", "minLength": 1 },
+                  "diff_quote": { "type": "string", "minLength": 1 }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["unavailable"],
+                "additionalProperties": false,
+                "properties": { "unavailable": { "type": "string", "minLength": 1 } }
+              }
+            ]
           }
         }
       }

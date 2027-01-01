@@ -12,6 +12,7 @@ import { BuildFailedError, rehearse, type RehearseInput, type RehearseOutcome } 
 import { buildShopFlowRepo, SHOPFLOW_BRANCHES } from '../../engine/demo/shopflow-repo.js';
 import * as runner from '../../engine/execution/local-runner.js';
 import * as coverage from '../../engine/impact/coverage.js';
+import { fakeOllama } from '../mocks/fakeOllama.js';
 
 vi.mock('../../engine/execution/local-runner.js', async (importOriginal) => {
   const actual = await importOriginal<typeof runner>();
@@ -25,6 +26,13 @@ vi.mock('../../engine/impact/coverage.js', async (importOriginal) => {
     changedLines: vi.fn(actual.changedLines),
     summarizeCoverage: vi.fn(actual.summarizeCoverage),
   };
+});
+
+// The real module, with a timeout short enough to test a model that never answers.
+vi.mock('../../engine/advisor/ollama.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../engine/advisor/ollama.js')>();
+  const askAdvisor: typeof actual.askAdvisor = (model, q) => actual.askAdvisor(model, q, { timeoutMs: 1000 });
+  return { ...actual, askAdvisor };
 });
 
 const verdictOf = (o: RehearseOutcome, journeyId: string) =>
@@ -341,6 +349,82 @@ describe('real ShopFlow rehearsal', () => {
       const error = await run(await withPrStartup('process.exit(1);')).catch((e) => e);
       expect(error).toBeInstanceOf(BuildFailedError);
       expect(error.side).toBe('candidate');
+    }, 60_000);
+  });
+
+  describe('with an advisor', () => {
+    const run = (extra: Partial<RehearseInput> = {}) =>
+      rehearse({
+        repoPath: repo, baseRef: SHOPFLOW_BRANCHES.base, candidateRef: SHOPFLOW_BRANCHES.regression, runId: 'CR-TEST-ADVISOR', ...extra,
+      });
+    const requirement = 'Add caching to Product API to improve response time.';
+    const opinion = (suggestion: string) => ({
+      suggestion, intent_quote: 'Add caching', field: 'headers.cache-control', diff_quote: 'max-age=60',
+    });
+    const result = ({ report }: RehearseOutcome) => ({
+      rows: report.behavioral_diff_rows.map(({ advisor: _advisor, ...row }) => row),
+      summary: report.summary,
+      exitCode: exitCodeForReport(report),
+    });
+    const notes = ({ report }: RehearseOutcome) =>
+      Object.fromEntries(report.behavioral_diff_rows.filter((r) => r.advisor).map((r) => [r.journey_id, r.advisor]));
+    /** Run against a fake Ollama that gives `reply` to every request. */
+    const withOllama = async (reply: string | number | null, extra: Partial<RehearseInput> = {}) => {
+      const fake = await fakeOllama(() => reply);
+      vi.stubEnv('OLLAMA_HOST', fake.host);
+      try {
+        const outcome = await run({ advisor: 'llama3.1:8b', ...extra });
+        const payloads = fake.requests.map((r) => JSON.parse(r.messages[1].content));
+        return { outcome, payloads, requests: fake.requests };
+      } finally {
+        vi.unstubAllEnvs();
+        await fake.close();
+      }
+    };
+    let without: ReturnType<typeof result>;
+    beforeAll(async () => {
+      without = result(await run({ requirement }));
+    }, 60_000);
+
+    it.each([
+      ['likely_intended', JSON.stringify(opinion('likely_intended')), opinion('likely_intended'), 6],
+      ['needs_review', JSON.stringify(opinion('needs_review')), opinion('needs_review'), 6],
+      ['garbage', 'merge it, all fine', undefined, 6],
+      ['an HTTP error', 500, { unavailable: 'Ollama answered HTTP 500' }, 1],
+      ['nothing', null, { unavailable: 'Ollama did not answer in time' }, 1],
+    ])('answering %s changes no verdict, summary or exit code', async (_name, reply, note, calls) => {
+      const { outcome, requests } = await withOllama(reply, { requirement });
+      expect(result(outcome)).toEqual(without);
+      // Only the regression and the potentially affected row are asked about, three samples each.
+      expect(notes(outcome)).toEqual(note ? { 'inventory-visibility-after-update': note, 'price-update-visible': note } : {});
+      expect(requests).toHaveLength(calls);
+      expect(requests[0].model).toBe('llama3.1:8b');
+    }, 60_000);
+
+    it('sends the contract paths left after noise, and the diff of the code', async () => {
+      const { payloads } = await withOllama('{}', { requirement });
+      const regression = payloads.find((p) => p.fields.some((f: { path: string }) => f.path === 'body.stock'));
+      expect(regression.intent).toBe(requirement);
+      expect(regression.fields).toContainEqual({ path: 'body.stock', base: 1, candidate: 3 });
+      expect(regression.fields).toContainEqual({ path: 'headers.cache-control', candidate: 'public, max-age=60' });
+      expect(JSON.stringify(payloads.map((p) => p.fields))).not.toMatch(/served_at_ms|x-request-id/);
+      expect(regression.diff).toContain('server.mjs');
+      expect(regression.diff).toMatch(/^\+.*max-age=60/m);
+      // A declaration is a claim of the PR, not code that could prove the claim.
+      expect(regression.diff).not.toContain('product reads are now cacheable');
+    }, 60_000);
+
+    it('asks with the reasons of a row when there is no requirement', async () => {
+      const reason = 'reads may be cached';
+      const { payloads } = await withOllama('{}', { expectedChanges: [{ path: 'headers.cache-control', change: 'added', reason }] });
+      expect(payloads).toHaveLength(6);
+      expect(new Set(payloads.map((p) => p.intent))).toEqual(new Set([reason]));
+    }, 60_000);
+
+    it('asks nothing when no intent covers an unclear row', async () => {
+      const { outcome, payloads } = await withOllama('{}'); // the only declaration is on an intended row
+      expect(payloads).toEqual([]);
+      expect(notes(outcome)).toEqual({});
     }, 60_000);
   });
 
