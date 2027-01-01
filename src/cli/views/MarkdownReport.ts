@@ -10,6 +10,8 @@ const MAX_FIELDS = 8;
 const MAX_NOISE = 50; // a noisy field in a long list must not push the report past GitHub's comment limit
 const MAX_COVERAGE = 50; // files or journeys per list, for the same reason
 const MAX_RANGES = 8;
+const MAX_OVERRIDES = 50; // overriding declarations per journey: generous, because a reviewer must see them
+const MAX_REPORT = 65_000; // GitHub refuses a comment over 65,536 characters
 const ABSENT = "(absent)";
 
 const VERDICT_LABEL: Record<FinalVerdict, string> = {
@@ -107,14 +109,23 @@ function fieldLines(r: BehavioralDiffRow): string[] {
 const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => (r.note ? mdCell(r.note) : "")) =>
   rows.flatMap((r) => {
     const text = textOf(r);
-    // The PR writes these, so the ones that override must not be pushed out of sight: first, and never capped.
-    const overrides = (r.declarations ?? []).filter((d) => d.overrides);
-    const others = (r.declarations ?? []).filter((d) => !d.overrides);
+    // The PR writes these, so the ones that override must not be pushed out of sight: first, with their own cap.
+    const quoted = (overriding: boolean) => [
+      ...new Set(
+        (r.declarations ?? [])
+          .filter((d) => !!d.overrides === overriding)
+          .map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
+      ),
+    ];
+    const overrides = quoted(true);
+    const others = quoted(false);
     return [
       `- ${mdCell(r.journey_name)}${text ? `: ${text}` : ""}`,
       ...(r.advisor ? [`  - ${advisorNote(r.advisor)}`] : []),
       ...fieldLines(r),
-      ...[...overrides, ...others.slice(0, MAX_FIELDS)].map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
+      ...overrides.slice(0, MAX_OVERRIDES),
+      ...(overrides.length > MAX_OVERRIDES ? [`  - …and ${overrides.length - MAX_OVERRIDES} more overriding`] : []),
+      ...others.slice(0, MAX_FIELDS),
       ...(others.length > MAX_FIELDS ? [`  - …and ${others.length - MAX_FIELDS} more declared`] : []),
     ];
   });
@@ -179,9 +190,7 @@ function coverageBlock(report: RehearsalReport): string[] {
       : c.unreliable_files.length
         ? "Coverage incomplete"
         : "No unexercised JavaScript or TypeScript changes found";
-  // Outside the block: the reason can be that the PR only started on a second try.
-  const visible = c.unavailable ? ["", `Coverage unavailable: ${mdEscape(c.unavailable)}.`] : [];
-  const lines = [...visible, "", "<details>", `<summary>${title}</summary>`, ""];
+  const lines = ["", "<details>", `<summary>${title}</summary>`, ""];
   const list = (items: string[]) => lines.push(...capped(items, MAX_COVERAGE).map((item) => `- ${item}`), "");
   const journeys = (touches: boolean) =>
     c.journeys
@@ -206,6 +215,34 @@ function coverageBlock(report: RehearsalReport): string[] {
   ];
 }
 
+const sizeOf = (lines: string[]): number => lines.reduce((n, line) => n + line.length + 1, 0);
+
+/** Whole lines up to `max` characters, with a note when some are left out. */
+function cut(lines: string[], max: number): string[] {
+  if (sizeOf(lines) <= max) return lines;
+  const note = ["", "_…cut here to fit GitHub's comment limit; `--out json` has everything._"];
+  let left = max - sizeOf(note);
+  const end = lines.findIndex((line) => (left -= line.length + 1) < 0);
+  return [...lines.slice(0, end), ...note];
+}
+
+/**
+ * Keep the report below GitHub's comment limit: drop the collapsed blocks first, then cut from the end.
+ * Each urgent section has its own share, so that a long one cannot push the next one out.
+ */
+function fit(head: string[], urgent: string[][], rest: string[], blocks: string[], footer: string[]): string[] {
+  const full = [...head, ...urgent.flat(), ...rest, ...blocks, ...footer];
+  if (sizeOf(full) <= MAX_REPORT) return full;
+  const end = [
+    ...(blocks.length ? ["", "_Suppressed noise and coverage details are left out to fit GitHub's comment limit; `--out json` has them._"] : []),
+    ...footer,
+  ];
+  const room = MAX_REPORT - sizeOf(end);
+  const share = (room - sizeOf(head)) / urgent.length;
+  const top = sizeOf([...head, ...urgent.flat()]) <= room ? urgent.flat() : urgent.flatMap((lines) => cut(lines, share));
+  return [...cut([...head, ...top, ...rest], room), ...end];
+}
+
 export function renderMarkdownReport(report: RehearsalReport): string {
   const s = report.summary;
   const rows = report.behavioral_diff_rows;
@@ -228,20 +265,20 @@ export function renderMarkdownReport(report: RehearsalReport): string {
   // The engine labels a PR-side crash build_failed; say what actually happened.
   const verdict = s.verdict === "ready_to_merge" && needsReview(rows) ? "review_required" : s.verdict;
   const headline = broken.length ? "Broken by this PR" : VERDICT_LABEL[verdict];
-  const out = [`## Change Rehearsal: ${headline}`, "", counts];
-  for (const notice of reportNotices(report)) out.push("", mdEscape(notice));
-  const section = (title: string, lines: string[]) => {
-    if (lines.length) out.push("", `### ${title}`, "", ...lines);
-  };
+  const head = [`## Change Rehearsal: ${headline}`, "", counts];
+  for (const notice of reportNotices(report)) head.push("", mdEscape(notice));
+  // Not only in the collapsed block: the reason can be that the PR only started on a second try.
+  if (report.coverage?.unavailable) head.push("", `Coverage unavailable: ${mdEscape(report.coverage.unavailable)}.`);
+  const section = (title: string, lines: string[]) => (lines.length ? ["", `### ${title}`, "", ...lines] : []);
 
-  section(
+  const broke = section(
     "Broken by this PR",
     broken.map((r) => `- ${mdCell(r.journey_name)}: base ran it; the PR timed out or dropped the connection`),
   );
   const regressionNotes = rows.flatMap((r) =>
     r.verdict === "regression" && r.advisor ? [`- ${mdCell(r.journey_name)}: ${advisorNote(r.advisor)}`] : [],
   );
-  section(
+  const regressions = section(
     "Regressions",
     report.regressions.length
       ? [
@@ -253,20 +290,25 @@ export function renderMarkdownReport(report: RehearsalReport): string {
       : [],
   );
   // Listed by override, not verdict: a journey with other open differences overrides the behavior just the same.
-  section(
+  const overrides = section(
     "Intended, overriding protected behavior",
     bullets(overriding, (r) => `intended: overrides protected behavior ${overriddenBehaviors(r).map(mdCell).join(", ")}`),
   );
-  section("Potentially affected", bullets(byVerdict("potentially_affected")));
-  section("Intended changes", bullets(byVerdict("intentional_change").filter((r) => !overriding.includes(r))));
-  section("Not exercised", bullets(byVerdict("not_exercised")));
-
-  out.push(
-    ...noiseBlock(report),
-    ...coverageBlock(report),
+  const rest = [
+    ...section("Potentially affected", bullets(byVerdict("potentially_affected"))),
+    ...section("Intended changes", bullets(byVerdict("intentional_change").filter((r) => !overriding.includes(r)))),
+    ...section("Not exercised", bullets(byVerdict("not_exercised"))),
+  ];
+  const footer = [
     "",
     `<sub>${mdCell(report.change.base_ref)} → ${mdCell(report.change.candidate_ref)} · ${mdCell(report.change.diff_summary)}</sub>`,
     "",
-  );
-  return out.join("\n");
+  ];
+  return fit(
+    head,
+    [broke, regressions, overrides].filter((lines) => lines.length > 0),
+    rest,
+    [...noiseBlock(report), ...coverageBlock(report)],
+    footer,
+  ).join("\n");
 }

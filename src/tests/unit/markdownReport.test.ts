@@ -312,30 +312,56 @@ describe('renderMarkdownReport', () => {
       expect(between(md, '### Potentially affected', '<sub>')).toContain('- Mixed');
     });
 
-    it('puts declarations that override first and never drops them', () => {
+    /** `n` different declarations. */
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...declared, path: `body.plain${i}` }));
+
+    it('puts declarations that override first and does not drop them with the others', () => {
       const overrides = Array.from({ length: 10 }, (_, i) => ({ ...declared, path: `body.protected${i}`, overrides: ['pb-1'] }));
       const md = renderMarkdownReport(
         report((r) => {
           Object.assign(r.behavioral_diff_rows[1], {
             verdict: 'intentional_change', overrides_protected_behavior: 'pb-1',
-            declarations: [...Array.from({ length: 30 }, () => declared), ...overrides],
+            declarations: [...many(30), ...overrides],
           });
         }),
       );
       for (const o of overrides) expect(md).toContain(`declared: ${o.path} added`);
-      expect(md.indexOf('body.protected9')).toBeLessThan(md.indexOf(QUOTE));
-      expect(md.split(QUOTE)).toHaveLength(9);
+      expect(md.indexOf('body.protected9')).toBeLessThan(md.indexOf('body.plain0'));
+      expect(md.match(/declared: body\.plain/g)).toHaveLength(8);
       expect(md).toContain('  - …and 22 more declared');
     });
 
     it('caps a long list and says so', () => {
       const md = renderMarkdownReport(
         report((r) => {
-          Object.assign(r.behavioral_diff_rows[1], { verdict: 'intentional_change', declarations: Array.from({ length: 30 }, () => declared) });
+          Object.assign(r.behavioral_diff_rows[1], { verdict: 'intentional_change', declarations: many(30) });
         }),
       );
-      expect(md.split(QUOTE)).toHaveLength(9);
+      expect(md.match(/declared: body\.plain/g)).toHaveLength(8);
       expect(md).toContain('  - …and 22 more declared');
+    });
+
+    it('quotes a repeated declaration once', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], { verdict: 'intentional_change', declarations: [declared, { ...declared }, declared] });
+        }),
+      );
+      expect(md.split(QUOTE)).toHaveLength(2);
+      expect(md).not.toContain('more declared');
+    });
+
+    it('caps overriding declarations far later, and says so', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          Object.assign(r.behavioral_diff_rows[1], {
+            verdict: 'intentional_change', overrides_protected_behavior: 'pb-1',
+            declarations: many(70).map((d) => ({ ...d, overrides: ['pb-1'] })),
+          });
+        }),
+      );
+      expect(md.match(/declared: body\.plain/g)).toHaveLength(50);
+      expect(md).toContain('  - …and 20 more overriding');
     });
   });
 
@@ -375,6 +401,67 @@ describe('renderMarkdownReport', () => {
       }),
     );
     expect(md).toContain(': unstable &lt;x&gt;');
+  });
+
+  describe('GitHub comment limit', () => {
+    const LIMIT = 65_536;
+    const long = (i: number) => `${i} `.padEnd(118, 'x');
+    const repeat = <T,>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+    const affected = (n: number) =>
+      repeat(n, (i): BehavioralDiffRow => ({ journey_id: `a${i}`, journey_name: `affected${long(i)}`, verdict: 'potentially_affected', is_expected_change: false }));
+    const noisy = (r: RehearsalReport) => {
+      r.noise_pass = { ran: true };
+      r.suppressed_noise = repeat(50, (i) => ({
+        journey_id: long(i), step_index: 1, path: long(i), kind: 'changed', base_a: long(i), base_b: long(i), candidate: long(i), reason: 'base_unstable',
+      }));
+      r.coverage = { journeys: [], unexercised: repeat(50, (i) => ({ file: long(i), lines: [i + 1] })), unreliable_files: [] };
+    };
+
+    it('drops the collapsed blocks first, and nothing else', () => {
+      const md = renderMarkdownReport(
+        report((r) => {
+          noisy(r);
+          r.behavioral_diff_rows.push(...affected(300));
+        }),
+      );
+      expect(md.length).toBeLessThanOrEqual(LIMIT);
+      expect(md).not.toMatch(/<\/?(details|summary)>/);
+      expect(md).toContain('Suppressed noise and coverage details are left out');
+      expect(md.match(/^- affected/gm)).toHaveLength(300);
+      expect(md).toContain('<sub>main');
+    });
+
+    it('then cuts at a line boundary, keeping headline, counts, regressions and overrides', () => {
+      const overriding = repeat(300, (i): BehavioralDiffRow => ({
+        journey_id: `o${i}`, journey_name: `override${long(i)}`, verdict: 'intentional_change', is_expected_change: true,
+        overrides_protected_behavior: 'pb-1',
+        declarations: repeat(60, (k) => ({ path: `body.${long(k)}`, change: 'any', reason: long(k), overrides: ['pb-1'] })),
+      }));
+      const md = renderMarkdownReport(
+        report((r) => {
+          noisy(r);
+          r.coverage!.unavailable = 'started again';
+          r.regressions = repeat(2000, (i) => ({ ...r.regressions[0], journey_name: `regressed${long(i)}` }));
+          r.behavioral_diff_rows.push(
+            ...affected(500),
+            ...overriding,
+            ...affected(500).map((row) => ({ ...row, journey_name: `broken${row.journey_name}`, pr_broke: true as const })),
+          );
+        }),
+      );
+      expect(md.length).toBeLessThanOrEqual(LIMIT);
+      const lines = md.split('\n');
+      expect(lines[0]).toBe('## Change Rehearsal: Broken by this PR');
+      expect(lines[2]).toContain('500 broken by PR');
+      expect(md).toContain('Coverage unavailable: started again.');
+      expect(md).toMatch(/^- brokenaffected0 /m);
+      expect(md).toMatch(/^\| regressed0 .*\|$/m);
+      expect(md).toMatch(/^- override0 .*overrides protected behavior pb-1$/m);
+      // Every line that is left is whole.
+      for (const line of lines.filter((l) => l.startsWith('| regressed'))) expect(line).toMatch(/ \|$/);
+      expect(md).toContain('_…cut here to fit');
+      expect(md).toContain('<sub>main');
+    });
   });
 
   const opinion = {
