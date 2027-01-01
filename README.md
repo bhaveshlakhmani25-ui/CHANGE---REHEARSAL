@@ -56,7 +56,7 @@ Some responses change even when the code does not. To find them, the engine runs
 - A value that base itself changes between those two runs is set aside. Each one set aside is listed in the Markdown report (the first 50) and in the JSON report (all of them). The table output does not list them.
 - These are always reported: HTTP status changes, added or removed fields, type changes, list length changes and pure reorders. A body that is not JSON is never set aside either.
 - If the field set aside is a protected one, the journey is **potentially affected**, not preserved. A regression on another protected field is still a regression.
-- The second run needs `service.seedPath`, which resets base to the same starting state. Without it the noise pass is skipped, and the report says why.
+- The second run needs `service.seedPath`, which resets base to the same starting state. Without it the noise pass is skipped, and the Markdown and JSON reports say why.
 
 ## Screenshots
 
@@ -143,26 +143,7 @@ cd ../web && npx vitest run                  # UI tests (Vitest + Testing Librar
 
 ## Rehearse your own service
 
-Add a `change-rehearsal.json` to your repository. The engine reads it **from the base ref**, so a change can't weaken its own checks. See [`examples/shopflow/baseline/change-rehearsal.json`](examples/shopflow/baseline/change-rehearsal.json) for a full example.
-
-### Draft the config with `init`
-
-From this repo, point `init` at your service (use an absolute path):
-
-```bash
-npm run dev -- init --repo /path/to/your-service
-```
-
-It writes `change-rehearsal.json` there, and will not replace an existing one without `--force`.
-
-- **Journeys:** one per GET route. Routes come from an OpenAPI or Swagger file (JSON or YAML) if it finds one, otherwise from Express or Fastify route calls. Routes with parameters are skipped.
-- **Start and health:** `npm start` if `package.json` has a `start` script, otherwise `node <main>`. The health path is `/health`, `/healthz` or `/status` if one is found.
-- **Left as TODO:** `seedPath` always, plus the start command, health path or journey path when it finds none. Set `seedPath` to your seed endpoint, or delete it if you have none.
-- **Not written:** `seed` and `protectedBehaviors`. Add protected behaviors yourself; without one, no difference can be a regression.
-
-It matches patterns, it does not run your code. It misses dynamically built routes and hand-written route tables. Prefixes from mounted routers and OpenAPI `servers` need fixing by hand.
-
-Check the draft, then **commit it on the base ref**. It is only read from there. A finished config looks like this:
+Add a `change-rehearsal.json` to your repository. The engine reads it **from the base ref**, so a change can't weaken its own checks. See [`examples/shopflow/baseline/change-rehearsal.json`](examples/shopflow/baseline/change-rehearsal.json) for a full example, or [draft one with `init`](#draft-the-config-with-init).
 
 ```json
 {
@@ -197,6 +178,25 @@ Check the draft, then **commit it on the base ref**. It is only read from there.
   - A difference on a protected behavior's `observable` field is a **regression** when the behavior's `confidence` is `contract_derived` or stronger. With `inferred` confidence it is only **potentially affected**.
   - In a journey with no protected behavior linked, a step `expect` hint containing `intentional:` marks differences in that journey as expected.
 - Requests are HTTP/JSON. Transport headers such as `Date` are ignored, and timestamps and UUIDs in bodies are normalized.
+
+### Draft the config with `init`
+
+From this repo, point `init` at your service (use an absolute path):
+
+```bash
+npm run dev -- init --repo /path/to/your-service
+```
+
+It writes `change-rehearsal.json` there, and will not replace an existing one without `--force`.
+
+- **Journeys:** one per GET route. Routes come from an OpenAPI or Swagger file (JSON or YAML) if it finds one, otherwise from Express or Fastify route calls. Routes with parameters are skipped.
+- **Start and health:** `npm start` if `package.json` has a `start` script, otherwise `node <main>`. The health path is `/health`, `/healthz` or `/status` if one is found.
+- **Left as TODO:** `seedPath` always, plus the start command, health path or journey path when it finds none. Set `seedPath` to your seed endpoint, or delete it if you have none. Don't run with the placeholder left in: the seed call fails, so state is not reset and noise is not checked.
+- **Not written:** `seed` and `protectedBehaviors`. Add protected behaviors yourself; without one, no difference can be a regression.
+
+It matches patterns, it does not run your code. It misses dynamically built routes and hand-written route tables. Prefixes from mounted routers and OpenAPI `servers` need fixing by hand.
+
+Check the draft, then **commit it on the base ref**. It is only read from there.
 
 ## Architecture
 
