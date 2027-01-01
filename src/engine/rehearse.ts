@@ -158,6 +158,7 @@ export async function rehearse(
       protectedBehaviors: behaviors,
       noise: noise[i],
       expectedChanges,
+      ignore: config.ignore,
     }));
     const comparison = compareAll(comparisonInputs);
 

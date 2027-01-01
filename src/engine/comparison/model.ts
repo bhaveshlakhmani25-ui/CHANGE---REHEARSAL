@@ -24,6 +24,7 @@
  * Phase: R06
  */
 
+import type { IgnoreRule } from './declarations.js';
 import type { ExpectedChange } from '../../shared/contracts.js';
 import type { ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import type { ExecutionStatus } from '../execution/model.js';
@@ -232,6 +233,8 @@ export interface ComparisonInput {
   protectedBehaviors: import('../behavior/model.js').BehaviorProtectedBehavior[];
   /** Fields base disagreed with itself on (learnNoise). Absent when base ran only once. */
   noise?: NoiseMap;
+  /** Ignore rules of the base config. */
+  ignore?: IgnoreRule[];
   /** Validated expected changes the PR declared. */
   expectedChanges?: ExpectedChange[];
 }

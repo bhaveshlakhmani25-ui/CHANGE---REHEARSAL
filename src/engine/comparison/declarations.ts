@@ -1,6 +1,8 @@
 /**
- * Declared expected changes: the differences a PR's author says are meant, each with a reason.
- * They come from the PR, so they are untrusted: errors name the entry, never its content.
+ * Rules people write about fields, each with a reason:
+ *   - expected changes, the differences a PR's author says are meant. They come from the PR, so they
+ *     are untrusted: errors name the entry, never its content.
+ *   - ignore rules, fields the base config never counts.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -24,7 +26,26 @@ export function validateExpectedChanges(value: unknown, journeyIds?: ReadonlySet
   });
 }
 
-/** Checks shared by everything of the form { journey?, path, reason }. */
+/** A field that never counts against a PR, e.g. a value that rotates daily. Read from the base config only. */
+export interface IgnoreRule {
+  /** Journey id; absent means any journey. */
+  journey?: string;
+  path: string;
+  reason: string;
+}
+
+export function validateIgnoreRules(value: unknown, journeyIds: ReadonlySet<string>): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return ['ignore must be an array'];
+  return value.flatMap((entry, i) => {
+    const errors = fieldRuleErrors(entry, ['journey', 'path', 'reason'], journeyIds);
+    // "http_response" is the whole response, status included.
+    if (errors.length === 0 && ['status', 'http_response'].includes(contractPath(entry.path))) errors.push('status cannot be ignored');
+    return errors.map((e) => `ignore[${i}]: ${e}`);
+  });
+}
+
+/** Checks both kinds of rule share. */
 function fieldRuleErrors(entry: unknown, allowed: string[], journeyIds?: ReadonlySet<string>): string[] {
   if (!isObject(entry)) return ['must be an object'];
   const isText = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -63,11 +84,15 @@ export async function readExpectedChanges(file: string, source: string, journeyI
   return checkExpectedChanges(parsed, source, journeyIds);
 }
 
+/** Whether the rule is about this contract path in this journey. */
+export function coversField(rule: { journey?: string; path: string }, journeyId: string, path: string): boolean {
+  return (rule.journey === undefined || rule.journey === journeyId) && contractPath(rule.path) === path;
+}
+
 /** Whether the declaration covers this difference: same journey, contract path and kind. */
 export function declares(declaration: ExpectedChange, journeyId: string, diff: ObservationFieldDiff): boolean {
   return (
-    (declaration.journey === undefined || declaration.journey === journeyId) &&
-    contractPath(declaration.path) === contractPath(diff.field) &&
+    coversField(declaration, journeyId, contractPath(diff.field)) &&
     (declaration.change === 'any' || declaration.change === (diff.kind ?? 'changed'))
   );
 }

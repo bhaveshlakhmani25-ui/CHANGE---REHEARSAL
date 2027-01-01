@@ -132,6 +132,30 @@ describe('real ShopFlow rehearsal', () => {
     expect(err.message).not.toContain('SECRET');
   }, 60_000);
 
+  it('reads ignore rules from base only', async () => {
+    const withRule = async (branch: string) => {
+      const ruled = await buildShopFlowRepo();
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-C', ruled, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+      git('checkout', '-q', branch);
+      const file = path.join(ruled, 'change-rehearsal.json');
+      const config = JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(file, JSON.stringify({ ...config, ignore: [{ path: 'body.stock', reason: 'hide it' }] }));
+      git('commit', '-qam', 'ignore stock');
+      git('checkout', '-q', SHOPFLOW_BRANCHES.base);
+      const { report } = await rehearse({
+        repoPath: ruled, baseRef: SHOPFLOW_BRANCHES.base, candidateRef: SHOPFLOW_BRANCHES.regression, runId: 'CR-TEST-IGNORE',
+      });
+      return { report, row: report.behavioral_diff_rows.find((r) => r.journey_id === 'inventory-visibility-after-update') };
+    };
+    expect((await withRule(SHOPFLOW_BRANCHES.regression)).row?.verdict).toBe('regression');
+    const { report, row } = await withRule(SHOPFLOW_BRANCHES.base);
+    expect(row).toMatchObject({ verdict: 'potentially_affected', note: 'protected field is covered by an ignore rule' });
+    expect(report.suppressed_noise).toContainEqual(
+      expect.objectContaining({ path: 'body.stock', base_a: 1, candidate: 3, reason: 'ignore_rule' }),
+    );
+  }, 60_000);
+
   it('passes a behavior-preserving refactor with no regressions', async () => {
     const outcome = await rehearse({
       repoPath: repo,

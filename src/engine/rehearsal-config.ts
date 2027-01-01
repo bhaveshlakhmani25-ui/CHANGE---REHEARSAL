@@ -8,6 +8,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { validateIgnoreRules, type IgnoreRule } from './comparison/declarations.js';
 import type {
   BehaviorJourney,
   BehaviorJourneyStep,
@@ -37,6 +38,7 @@ export interface RehearsalConfig {
     severity?: BehaviorSeverity;
     journeys: string[];
   }>;
+  ignore?: IgnoreRule[];
 }
 
 const CONFIDENCE: ConfidenceLevel[] = ['confirmed', 'test_derived', 'contract_derived', 'inferred'];
@@ -90,6 +92,7 @@ export function validateConfig(value: unknown): string[] {
       if (!journeyIds.has(jid)) errors.push(`protectedBehaviors[${i}] references unknown journey "${jid}"`);
     }
   }
+  errors.push(...validateIgnoreRules(c.ignore, journeyIds));
   return errors;
 }
 
