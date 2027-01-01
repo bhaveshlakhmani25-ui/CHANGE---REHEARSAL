@@ -58,6 +58,17 @@ Some responses change even when the code does not. To find them, the engine runs
 - If the field set aside is a protected one, the journey is **potentially affected**, not preserved. A regression on another protected field is still a regression.
 - The second run needs `service.seedPath`, which resets base to the same starting state. Without it the noise pass is skipped, and the Markdown and JSON reports say why.
 
+### Coverage
+
+The Markdown and JSON reports also list the changed lines that no journey ran. Use it to see what the rehearsal did not test. It never changes a verdict or the exit code.
+
+- **Node services only**, and only JavaScript and TypeScript files. Test files are left out.
+- **Transpiled or bundled code can't be mapped** to its source lines. Files known to be affected are listed as not mapped.
+- **Worker threads aren't seen.**
+- **Work done after a response** can be counted for the next journey.
+
+If a service fails to start with coverage on, it is started once more without it. The run then has no coverage, and the report says why.
+
 ## Screenshots
 
 | Rehearsal progress | Behavioral diff |
@@ -282,7 +293,7 @@ What works today:
 
 Known limitations:
 - **The engine runs on your machine.** Services start as local processes, not in isolated containers, so only rehearse repositories you trust. The public Vercel site still uses the simulated demo.
-- **Only HTTP/JSON services, with journeys you declare.** There is no automatic impact analysis or scenario generation yet.
+- **Only HTTP/JSON services, with journeys you declare.** Coverage shows which changed lines they missed, but nothing picks or writes the missing journeys for you.
 - **Fix generation is a placeholder.** "Generate fix" returns a canned proposal; it never edits files.
 - **The noise pass uses only two base runs.** A field that varies half the time is caught about half the time, so some noise can still show up as a difference.
 - **Timestamps and IDs can hide a real change.** ISO 8601 timestamps and UUIDs inside response bodies are masked before comparison, so a change to such a value is not seen.
@@ -293,7 +304,7 @@ Out of scope: performance and I/O regressions, security, non-HTTP side effects, 
 What's next:
 1. Hosted runs in a sandboxed microVM, so the website can rehearse a GitHub repo.
 2. A packaged GitHub Action and an npm release (today the [CI workflow](docs/ci.md) runs the CLI from a clone of this repo).
-3. Static and coverage-based impact analysis, and an LLM intent judge that is measured on labelled diffs before it is trusted.
+3. Static impact analysis, and an LLM intent judge that is measured on labelled diffs before it is trusted.
 
 ## Built with IBM Bob
 
