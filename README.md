@@ -155,7 +155,7 @@ npm run dev -- run --repo ShopFlow --base main --candidate feature/product-cache
 - **`--advisor` needs `--local`.** For a server, set `CHANGE_REHEARSAL_ADVISOR=ollama:<model>` where the server runs.
 - **Only Ollama is supported**, at `127.0.0.1:11434` unless `OLLAMA_HOST` is set. The code diff and the changed values are sent to that address, so keep it on your own machine.
 
-This has not been tried against a real Ollama yet, only against a fake one in the tests.
+Tried so far with one real model, `qwen3:8b`, on the demo above: notes took about 20 seconds in total. Its single answers often disagreed, so the engine asks three times and keeps "needs review" if any answer says so. Treat a note as a hint.
 
 ### Use it in CI
 
