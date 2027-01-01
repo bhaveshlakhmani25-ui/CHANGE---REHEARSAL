@@ -123,7 +123,6 @@ export function toBehaviorModel(config: RehearsalConfig): {
       description: j.description ?? j.name,
       // A journey with no declared steps stays empty so the generator reports it as not exercised.
       steps: declared.length > 0 && seedStep ? [seedStep, ...declared] : declared,
-      // 'test', not 'developer_declaration': the comparator treats developer declarations as intentional changes.
       provenance: { confidence: 'test_derived', sourceKind: 'test', sourceRef: CONFIG_FILE },
       confidence: 'test_derived',
       seedDataRef,

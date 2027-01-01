@@ -319,6 +319,8 @@ function normalizeDifferenceRecord(r: BehavioralDifferenceRecord): BehavioralDif
     ...(r.suppressed !== undefined
       ? { suppressed: r.suppressed.map((s) => ({ ...s, diff: normalizeFieldDiff(s.diff) })) }
       : {}),
+    ...(r.declarations !== undefined ? { declarations: r.declarations } : {}),
+    ...(r.overridesProtectedBehavior !== undefined ? { overridesProtectedBehavior: r.overridesProtectedBehavior } : {}),
     ...(r.note !== undefined ? { note: r.note } : {}),
     confidence: r.confidence,
     provenance: {

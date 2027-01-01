@@ -1,0 +1,8 @@
+[
+  {
+    "journey": "product-details",
+    "path": "headers.cache-control",
+    "change": "added",
+    "reason": "product reads are now cacheable"
+  }
+]

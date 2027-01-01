@@ -1,13 +1,13 @@
 /**
  * Builds the ShopFlow demo as a real git repository from examples/shopflow/:
  *   main                    — baseline
- *   feature/product-cache   — adds a product cache that is never invalidated (regression)
+ *   feature/product-cache   — adds a product cache that is never invalidated (regression); declares its Cache-Control header
  *   refactor/route-helpers  — behavior-preserving refactor (control case)
  *   bug/checkout-crash      — checkout drops the connection (a PR that breaks a journey)
  */
 
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +46,10 @@ export async function buildShopFlowRepo(dir?: string): Promise<string> {
   ] as const) {
     await git('checkout', '-q', '-b', branch, SHOPFLOW_BRANCHES.base);
     await put(variant, 'server.mjs');
+    if (branch === SHOPFLOW_BRANCHES.regression) {
+      await cp(path.join(SHOPFLOW_EXAMPLE_DIR, variant, '.change-rehearsal'), path.join(repo, '.change-rehearsal'), { recursive: true });
+      await git('add', '.change-rehearsal');
+    }
     await git('commit', '-q', '-am', message);
   }
   await git('checkout', '-q', SHOPFLOW_BRANCHES.base);

@@ -42,7 +42,8 @@
         "preserved": { "type": "integer", "minimum": 0 },
         "intentional_changes": { "type": "integer", "minimum": 0 },
         "regressions": { "type": "integer", "minimum": 0 },
-        "not_exercised": { "type": "integer", "minimum": 0 }
+        "not_exercised": { "type": "integer", "minimum": 0 },
+        "declared_overrides": { "type": "integer", "minimum": 1 }
       }
     },
     "behavioral_diff_rows": {
@@ -68,6 +69,26 @@
           "note": {
             "type": "string",
             "description": "Why the verdict is not what the listed differences alone would give."
+          },
+          "declarations": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Declared expected changes that cover a difference in this row, whatever its verdict.",
+            "items": {
+              "type": "object",
+              "required": ["path", "change", "reason"],
+              "additionalProperties": false,
+              "properties": {
+                "journey": { "type": "string", "minLength": 1 },
+                "path": { "type": "string", "minLength": 1 },
+                "change": { "type": "string", "enum": ["added", "removed", "changed", "any"] },
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "overrides_protected_behavior": {
+            "type": "string",
+            "description": "ID of the protected behavior those declarations override."
           }
         }
       }

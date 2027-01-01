@@ -15,6 +15,16 @@
 // 4.1  POST /api/rehearsals
 // ---------------------------------------------------------------------------
 
+/** A difference the PR's author says is meant. */
+export interface ExpectedChange {
+  /** Journey id; absent means any journey. */
+  journey?: string;
+  /** Field path without array indexes, e.g. "headers.cache-control" */
+  path: string;
+  change: "added" | "removed" | "changed" | "any";
+  reason: string;
+}
+
 export interface StartRehearsalRequest {
   /** Absolute or relative path to the repository on disk */
   repo_path: string;
@@ -164,6 +174,10 @@ export interface BehavioralDiffRow {
   pr_broke?: true;
   /** Why the verdict is not what the listed differences alone would give. */
   note?: string;
+  /** Declared expected changes that cover a difference in this row, whatever its verdict. */
+  declarations?: ExpectedChange[];
+  /** ID of the protected behavior those declarations override. */
+  overrides_protected_behavior?: string;
 }
 
 export interface Observation {
@@ -210,6 +224,8 @@ export interface ReportSummary {
   potentially_affected: number;
   /** Journeys the PR broke (see BehavioralDiffRow.pr_broke); absent when none. */
   pr_broke?: number;
+  /** Rows whose declarations override a protected behavior; absent when none. */
+  declared_overrides?: number;
   verdict: FinalVerdict;
 }
 

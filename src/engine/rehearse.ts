@@ -12,6 +12,7 @@
  * Deterministic: no LLM is involved in any verdict.
  */
 
+import path from 'node:path';
 import { loadRepository } from './repository/loader.js';
 import { extractChange } from './change/extractor.js';
 import { CONFIG_FILE, loadRehearsalConfig, toBehaviorModel } from './rehearsal-config.js';
@@ -23,6 +24,7 @@ import { HttpAdapter } from './execution/http-adapter.js';
 import type { ExecutionTarget, PairedExecutionResult, StepExecutionResult } from './execution/model.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
 import { compareAll } from './comparison/comparator.js';
+import { checkExpectedChanges, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
 import { contractPath } from './comparison/matching.js';
 import { learnNoise, type NoiseMap } from './comparison/noise.js';
 import type { BehavioralDifferenceRecord } from './comparison/model.js';
@@ -32,6 +34,7 @@ import { EngineError } from './errors.js';
 import type {
   BuildStatus,
   EvidenceCapsule as UiCapsule,
+  ExpectedChange,
   Journey,
   JourneyReplayDetail,
   Observation,
@@ -46,6 +49,8 @@ export interface RehearseInput {
   baseRef: string;
   candidateRef: string;
   requirement?: string;
+  /** Replaces the PR's own .change-rehearsal/expected.json when given, even if empty. */
+  expectedChanges?: unknown;
   runId: string;
 }
 
@@ -112,6 +117,8 @@ export async function rehearse(
     // Journeys and protected behaviors come from the base ref, so a change cannot weaken its own checks.
     const config = await loadRehearsalConfig(trees.baseline.dir);
     const { journeys, behaviors } = toBehaviorModel(config);
+    // Read before any service starts, so the PR's code cannot rewrite its declarations.
+    const expectedChanges = await loadExpectedChanges(input, trees.candidate.dir, new Set(journeys.map((j) => j.id)));
 
     onProgress({ phase: 'analyzing_impact' });
     onProgress({ phase: 'resolving_protected_behaviors' });
@@ -150,6 +157,7 @@ export async function rehearse(
       scenarioPlan: plan,
       protectedBehaviors: behaviors,
       noise: noise[i],
+      expectedChanges,
     }));
     const comparison = compareAll(comparisonInputs);
 
@@ -205,9 +213,13 @@ export async function rehearse(
     const suppressed = comparison.differences.flatMap(toSuppressedNoise);
     if (suppressed.length > 0) report.suppressed_noise = suppressed;
     for (const row of report.behavioral_diff_rows) {
-      const note = comparison.differences.find((d) => d.scenarioId === row.scenario_id)?.note;
-      if (note) row.note = note;
+      const diff = comparison.differences.find((d) => d.scenarioId === row.scenario_id);
+      if (diff?.note) row.note = diff.note;
+      if (diff?.declarations) row.declarations = diff.declarations;
+      if (diff?.overridesProtectedBehavior) row.overrides_protected_behavior = diff.overridesProtectedBehavior;
     }
+    const overrides = report.behavioral_diff_rows.filter((r) => r.overrides_protected_behavior).length;
+    if (overrides > 0) report.summary.declared_overrides = overrides;
 
     const replays: Record<string, JourneyReplayDetail> = {};
     const capsules: Record<string, UiCapsule> = {};
@@ -254,6 +266,17 @@ export async function rehearse(
   } finally {
     services.forEach((s) => s.stop());
     await Promise.all(worktrees.map((w) => w.remove()));
+  }
+}
+
+/** Explicit declarations if given, else the PR's own file, else none. */
+async function loadExpectedChanges(input: RehearseInput, candidateDir: string, journeyIds: Set<string>): Promise<ExpectedChange[]> {
+  if (input.expectedChanges !== undefined) return checkExpectedChanges(input.expectedChanges, 'expected changes', journeyIds);
+  try {
+    return await readExpectedChanges(path.join(candidateDir, EXPECTED_FILE), EXPECTED_FILE, journeyIds);
+  } catch (err) {
+    if (err instanceof EngineError && (err.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return [];
+    throw err;
   }
 }
 

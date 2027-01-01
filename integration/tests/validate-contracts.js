@@ -295,7 +295,8 @@ const validReport = {
     preserved: 1,
     intentional_changes: 0,
     regressions: 1,
-    not_exercised: 0
+    not_exercised: 0,
+    declared_overrides: 1
   },
   behavioral_diff_rows: [
     {
@@ -313,7 +314,9 @@ const validReport = {
       verdict: "preserved",
       confidence_source: "confirmed",
       is_regression: false,
-      note: "protected field is unstable on base"
+      note: "protected field is unstable on base",
+      declarations: [{ journey: "jrn-002", path: "body.price", change: "changed", reason: "new price list" }],
+      overrides_protected_behavior: "pb-001"
     }
   ],
   suppressed_noise: [

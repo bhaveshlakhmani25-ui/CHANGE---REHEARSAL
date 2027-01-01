@@ -9,6 +9,7 @@ import { compareScenario } from '../../engine/comparison/comparator.js';
 import type { BehaviorProtectedBehavior } from '../../engine/behavior/model.js';
 import type { PairedExecutionResult } from '../../engine/execution/model.js';
 import type { ScenarioPlan } from '../../engine/scenario/model.js';
+import type { ExpectedChange } from '../../shared/contracts.js';
 import { toBehaviorModel } from '../../engine/rehearsal-config.js';
 import { generateScenarioPlan } from '../../engine/scenario/generator.js';
 
@@ -222,17 +223,18 @@ describe('comparator with noise', () => {
     confidence: 'contract_derived', provenance: { confidence: 'contract_derived' }, relatedJourneyIds: ['j'], ...patch,
   });
   /** Base returns `a` then `b`; the PR returns `pr`. */
-  function compare(a: Step, b: Step, pr: Step, protectedBehaviors: BehaviorProtectedBehavior[], expectedInvariantSummary?: string) {
+  function compare(a: Step, b: Step, pr: Step, protectedBehaviors: BehaviorProtectedBehavior[], expectedChanges?: ExpectedChange[]) {
     const baseline = { ...journey(a), status: (a.status ?? 200) >= 400 ? 'failed' : 'passed' } as ScenarioExecutionResult;
     const candidate = { ...journey(pr), status: (pr.status ?? 200) >= 400 ? 'failed' : 'passed' } as ScenarioExecutionResult;
     return compareScenario({
       pairedResult: { scenarioId: 's', baseline, candidate } as PairedExecutionResult,
       scenarioPlan: {
-        id: 's', confidence: 'inferred', provenance: { confidence: 'inferred' }, expectedInvariantSummary,
+        id: 's', confidence: 'inferred', provenance: { confidence: 'inferred' },
         traceability: { sourceJourneyId: 'j', sourceBehaviorIds: [] },
       } as unknown as ScenarioPlan,
       protectedBehaviors,
       noise: learnNoise(baseline, journey(b)),
+      expectedChanges,
     });
   }
   const body = (b: unknown, status?: number): Step => ({ body: b, status });
@@ -259,12 +261,12 @@ describe('comparator with noise', () => {
     },
   );
 
-  it('applies to journeys that fail on both sides and to hinted ones', () => {
+  it('applies to journeys that fail on both sides, and declarations on other fields do not lift it', () => {
     const pb = [behavior('stock')];
     expect(compare(body({ stock: 1 }, 409), body({ stock: 2 }, 409), body({ stock: 3 }, 409), pb)).toMatchObject({
       verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE,
     });
-    expect(compare(body({ stock: 1, x: 1 }), body({ stock: 2, x: 1 }), body({ stock: 3, x: 2 }), pb, 'intentional')).toMatchObject({
+    expect(compare(body({ stock: 1, x: 1 }), body({ stock: 2, x: 1 }), body({ stock: 3, x: 2 }), pb, [{ path: 'body.x', change: 'any', reason: 'r' }])).toMatchObject({
       verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE,
     });
   });

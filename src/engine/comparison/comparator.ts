@@ -39,11 +39,8 @@
  *     - No unmatched steps
  *
  *   INTENTIONAL_CHANGE:
- *     - Diffs exist AND the scenario's expectedInvariantSummary or
- *       provenance explicitly marks the difference as expected
- *       (conveyed via ScenarioPlan.traceability + expectedInvariantSummary)
- *     - Currently: triggered when scenario has no associated protected behavior
- *       AND the diff fields match expectedInvariantSummary keywords
+ *     - Diffs exist AND every one is covered by a declared expected change
+ *     - Diffs left undeclared are judged by the rules below, without the declared ones
  *
  *   REGRESSION:
  *     - Diffs exist AND at least one associated protected behavior has
@@ -61,10 +58,12 @@
  * Phase: R06
  */
 
+import type { ExpectedChange } from '../../shared/contracts.js';
 import type { PairedExecutionResult, ExecutionStatus } from '../execution/model.js';
 import type { ScenarioPlan } from '../scenario/model.js';
 import type { BehaviorProtectedBehavior, ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import { deterministicId } from '../behavior/ids.js';
+import { declares } from './declarations.js';
 import { matchSteps } from './matching.js';
 import { splitNoise, type SuppressedDiff } from './noise.js';
 import type {
@@ -73,6 +72,7 @@ import type {
   StepComparisonResult,
   ComparisonInput,
   ComparisonResultSet,
+  ObservationFieldDiff,
 } from './model.js';
 
 // ---------------------------------------------------------------------------
@@ -130,7 +130,7 @@ const INFRASTRUCTURE_FAILURE_STATUSES: ReadonlySet<ExecutionStatus> = new Set([
  * @returns A single deterministic BehavioralDifferenceRecord
  */
 export function compareScenario(input: ComparisonInput): BehavioralDifferenceRecord {
-  const { pairedResult, scenarioPlan, protectedBehaviors } = input;
+  const { pairedResult, scenarioPlan, protectedBehaviors, expectedChanges = [] } = input;
   const { baseline, candidate } = pairedResult;
 
   const journeyId = scenarioPlan.traceability.sourceJourneyId;
@@ -176,13 +176,27 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
   const hasMissingSteps = stepResults.some((sr) => sr.baselineMissing || sr.candidateMissing);
   const hasAnyDiff = allFieldDiffs.length > 0 || hasMissingSteps;
 
+  // Differences the PR declared are not judged; the protected check still names a behavior they override.
+  const isDeclared = (d: ObservationFieldDiff) => expectedChanges.some((e) => declares(e, journeyId, d));
+  const judged = stepResults.map((sr) => ({ ...sr, fieldDiffs: sr.fieldDiffs.filter((d) => !isDeclared(d)) }));
+  const declarations = expectedChanges.filter((e) => allFieldDiffs.some((d) => declares(e, journeyId, d)));
+  const overridden = findRegressionBehavior(
+    protectedBehaviors,
+    scenarioPlan,
+    stepResults.map((sr) => ({ ...sr, fieldDiffs: sr.fieldDiffs.filter(isDeclared) })),
+  );
+  const declared = {
+    ...(declarations.length > 0 ? { declarations } : {}),
+    // shortcut: names only the strongest behavior, make it a list when one journey overrides several.
+    ...(overridden ? { overridesProtectedBehavior: overridden.id } : {}),
+  };
+
   // A protected field that base cannot reproduce was not checked, so the journey is not preserved.
   // Only an undeclared regression on what is left says more.
   const unstable = unstableProtectedPaths(protectedBehaviors, scenarioPlan, suppressed);
   if (
     unstable.length > 0 &&
-    (isIntentionalChange(scenarioPlan, allFieldDiffs) ||
-      findRegressionBehavior(protectedBehaviors, scenarioPlan, stepResults) === null)
+    findRegressionBehavior(protectedBehaviors, scenarioPlan, judged) === null
   ) {
     return makeRecord({
       scenarioId,
@@ -193,9 +207,10 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
       summary: `Protected field is unstable on base: ${unstable.join(', ')}`,
       detail:
         `Two runs of base returned different values for ${unstable.join(', ')}, so the PR value cannot be judged.\n` +
-        buildPotentialDetail(stepResults, baseline.status, candidate.status),
+        buildPotentialDetail(judged, baseline.status, candidate.status),
       stepResults,
       suppressed,
+      declared,
       note: 'protected field is unstable on base',
       baselineStatus: baseline.status,
       candidateStatus: candidate.status,
@@ -266,8 +281,8 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
   // Step 5: Diffs exist — determine verdict
   // -------------------------------------------------------------------------
 
-  // 5a: Check for explicitly expected/intentional change
-  if (isIntentionalChange(scenarioPlan, allFieldDiffs)) {
+  // 5a: Everything that differs was declared; a missing step cannot be
+  if (!hasMissingSteps && judged.every((sr) => sr.fieldDiffs.length === 0)) {
     const diffSummary = buildDiffSummary(stepResults);
     return makeRecord({
       scenarioId,
@@ -276,9 +291,10 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
       protectedBehaviors,
       verdict: 'INTENTIONAL_CHANGE',
       summary: `Expected behavioral change: ${diffSummary}`,
-      detail: buildIntentionalDetail(scenarioPlan, stepResults),
+      detail: buildIntentionalDetail(declarations, stepResults),
       stepResults,
       suppressed,
+      declared,
       baselineStatus: baseline.status,
       candidateStatus: candidate.status,
     });
@@ -288,11 +304,11 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
   const regressionBehavior = findRegressionBehavior(
     protectedBehaviors,
     scenarioPlan,
-    stepResults,
+    judged,
   );
 
   if (regressionBehavior !== null) {
-    const diffSummary = buildDiffSummary(stepResults);
+    const diffSummary = buildDiffSummary(judged);
     return makeRecord({
       scenarioId,
       journeyId,
@@ -300,9 +316,10 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
       protectedBehaviors,
       verdict: 'REGRESSION',
       summary: `Protected behavior violated: "${regressionBehavior.description}" — ${diffSummary}`,
-      detail: buildRegressionDetail(regressionBehavior, stepResults),
+      detail: buildRegressionDetail(regressionBehavior, judged),
       stepResults,
       suppressed,
+      declared,
       baselineStatus: baseline.status,
       candidateStatus: candidate.status,
     });
@@ -313,7 +330,7 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
   // Application-level failure on one side may be meaningful but can't be
   // definitively classified without stronger evidence
   if (baseline.status === 'failed' || candidate.status === 'failed') {
-    const diffSummary = buildDiffSummary(stepResults);
+    const diffSummary = buildDiffSummary(judged);
     return makeRecord({
       scenarioId,
       journeyId,
@@ -321,16 +338,17 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
       protectedBehaviors,
       verdict: 'POTENTIAL_DIFFERENCE',
       summary: `Application-level failure with behavioral differences: ${diffSummary}`,
-      detail: buildPotentialDetail(stepResults, baseline.status, candidate.status),
+      detail: buildPotentialDetail(judged, baseline.status, candidate.status),
       stepResults,
       suppressed,
+      declared,
       baselineStatus: baseline.status,
       candidateStatus: candidate.status,
     });
   }
 
   // Diffs present but no protected behavior linkage or insufficient evidence
-  const diffSummary = buildDiffSummary(stepResults);
+  const diffSummary = buildDiffSummary(judged);
 
   // If there are protected behaviors but all are inferred, still POTENTIAL_DIFFERENCE
   // (not REGRESSION — inferred evidence is not sufficient)
@@ -342,9 +360,10 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
       protectedBehaviors,
       verdict: 'POTENTIAL_DIFFERENCE',
       summary: `Behavioral difference detected with insufficient protected behavior evidence: ${diffSummary}`,
-      detail: buildPotentialDetailWithBehaviors(protectedBehaviors, stepResults),
+      detail: buildPotentialDetailWithBehaviors(protectedBehaviors, judged),
       stepResults,
       suppressed,
+      declared,
       baselineStatus: baseline.status,
       candidateStatus: candidate.status,
     });
@@ -357,9 +376,10 @@ export function compareScenario(input: ComparisonInput): BehavioralDifferenceRec
     protectedBehaviors,
     verdict: 'POTENTIAL_DIFFERENCE',
     summary: `Behavioral difference detected (no protected behavior linked): ${diffSummary}`,
-    detail: buildUnlinkedDiffDetail(stepResults),
+    detail: buildUnlinkedDiffDetail(judged),
     stepResults,
     suppressed,
+    declared,
     baselineStatus: baseline.status,
     candidateStatus: candidate.status,
   });
@@ -400,39 +420,6 @@ export function compareAll(inputs: ComparisonInput[]): ComparisonResultSet {
 // ---------------------------------------------------------------------------
 // Verdict decision helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Determine whether the diffs represent an intentional/expected change.
- *
- * An intentional change is signaled by:
- *   1. The ScenarioPlan has an expectedInvariantSummary that contains the
- *      word "intentional" or "expected" (case-insensitive), OR
- *   2. The scenario provenance sourceKind is 'developer_declaration' AND
- *      the expectedInvariantSummary matches the diff fields.
- *
- * This is deliberately conservative: we do NOT infer intent from observed
- * output alone. Intent must be explicitly signaled in the plan metadata.
- */
-function isIntentionalChange(
-  plan: ScenarioPlan,
-  _fieldDiffs: Array<{ field: string; baselineValue: unknown; candidateValue: unknown }>,
-): boolean {
-  const summary = plan.expectedInvariantSummary?.toLowerCase() ?? '';
-  // Explicit intentional markers in the plan metadata
-  if (summary.includes('intentional') || summary.includes('expected change')) {
-    return true;
-  }
-
-  // Developer-declared provenance with explicit expected marker
-  if (
-    plan.provenance.sourceKind === 'developer_declaration' &&
-    summary.length > 0
-  ) {
-    return true;
-  }
-
-  return false;
-}
 
 /**
  * Find the highest-confidence protected behavior that grounds a REGRESSION verdict.
@@ -631,6 +618,7 @@ interface RecordBuilderParams {
   detail: string;
   stepResults: StepComparisonResult[];
   suppressed?: SuppressedDiff[];
+  declared?: Pick<BehavioralDifferenceRecord, 'declarations' | 'overridesProtectedBehavior'>;
   note?: string;
   baselineStatus: ExecutionStatus;
   candidateStatus: ExecutionStatus;
@@ -647,6 +635,7 @@ function makeRecord(params: RecordBuilderParams): BehavioralDifferenceRecord {
     detail,
     stepResults,
     suppressed,
+    declared,
     note,
     baselineStatus,
     candidateStatus,
@@ -680,6 +669,7 @@ function makeRecord(params: RecordBuilderParams): BehavioralDifferenceRecord {
     detail,
     stepResults,
     ...(suppressed?.length ? { suppressed } : {}),
+    ...declared,
     ...(note ? { note } : {}),
     confidence,
     provenance,
@@ -780,7 +770,7 @@ function buildStatusDiffDetail(
 }
 
 function buildIntentionalDetail(
-  plan: ScenarioPlan,
+  declarations: ExpectedChange[],
   stepResults: StepComparisonResult[],
 ): string {
   const allDiffs = stepResults.flatMap((sr) => sr.fieldDiffs);
@@ -790,9 +780,8 @@ function buildIntentionalDetail(
     .join('\n');
 
   return (
-    `Difference classified as intentional based on scenario plan metadata.\n` +
-    `Expected invariant: ${plan.expectedInvariantSummary ?? '(none specified)'}\n` +
-    `Provenance: ${plan.provenance.sourceKind ?? 'unknown'}\n` +
+    `Every difference was declared as an expected change.\n` +
+    `Declared:\n${declarations.map((d) => `  ${d.path} (${d.change}): ${d.reason}`).join('\n')}\n` +
     `Observed diffs:\n${diffLines || '  (none)'}`
   );
 }
