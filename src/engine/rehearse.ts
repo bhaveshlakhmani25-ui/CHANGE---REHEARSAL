@@ -266,6 +266,7 @@ async function runNoisePass(
   runId: string,
 ): Promise<{ noise: NoiseMap[]; pass: NonNullable<RehearsalReport['noise_pass']> }> {
   const noise: NoiseMap[] = [];
+  if (plans.length === 0) return { noise, pass: { ran: false, skipped_reason: 'no journey has steps to run' } };
   let unfinished = 0;
   for (const [i, plan] of plans.entries()) {
     const second = await executor.executeScenario(plan, baseline, runId);

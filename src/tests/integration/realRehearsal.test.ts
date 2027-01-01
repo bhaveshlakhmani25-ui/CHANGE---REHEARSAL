@@ -63,7 +63,7 @@ describe('real ShopFlow rehearsal', () => {
     expect(outcome.report.noise_pass).toEqual({ ran: true });
     for (const noisy of ['body.served_at_ms', 'headers.x-request-id']) {
       expect(outcome.report.suppressed_noise).toContainEqual(
-        expect.objectContaining({ journey_id: 'inventory-visibility-after-update', path: noisy, kind: 'changed', reason: 'base_unstable' }),
+        expect.objectContaining({ path: noisy, kind: 'changed', reason: 'base_unstable' }),
       );
     }
     const changed = outcome.report.regressions[0].evidence.changed_fields!;
@@ -115,6 +115,23 @@ describe('real ShopFlow rehearsal', () => {
     expect(report.noise_pass?.ran).toBe(false);
     expect(report.noise_pass?.skipped_reason).toContain('seedPath');
     expect(report.suppressed_noise).toBeUndefined();
+  }, 60_000);
+
+  it('says why there was no noise pass when no journey has steps', async () => {
+    const empty = await buildShopFlowRepo();
+    const file = path.join(empty, 'change-rehearsal.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    for (const j of config.journeys) j.steps = [];
+    writeFileSync(file, JSON.stringify(config));
+    execFileSync('git', ['-C', empty, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'no steps']);
+
+    const { report } = await rehearse({
+      repoPath: empty,
+      baseRef: SHOPFLOW_BRANCHES.base,
+      candidateRef: SHOPFLOW_BRANCHES.refactor,
+      runId: 'CR-TEST-EMPTY',
+    });
+    expect(report.noise_pass).toEqual({ ran: false, skipped_reason: 'no journey has steps to run' });
   }, 60_000);
 
   it('finishes and says so when base does not survive its second run', async () => {

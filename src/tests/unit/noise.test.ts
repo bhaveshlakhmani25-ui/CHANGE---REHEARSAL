@@ -287,6 +287,14 @@ describe('comparator with noise', () => {
   it('does not take the word "body" in a behavior for every body field, unless the whole body is protected', () => {
     const noisy = [body({ stock: 1, t: 1 }), body({ stock: 1, t: 2 }), body({ stock: 1, t: 3 })] as const;
     expect(compare(...noisy, [behavior('body.stock')]).verdict).toBe('PRESERVED');
-    expect(compare(...noisy, [behavior('body')]).verdict).toBe('POTENTIAL_DIFFERENCE');
+    expect(compare(...noisy, [behavior('body.unit_price')]).verdict).toBe('PRESERVED');
+    for (const whole of ['body', 'http_response.body', 'response body']) {
+      expect(compare(...noisy, [behavior(whole)]).verdict).toBe('POTENTIAL_DIFFERENCE');
+    }
+  });
+
+  it('recognises a dotted observable whose field name has several words', () => {
+    const r = compare(body({ unit_price: 1 }), body({ unit_price: 2 }), body({ unit_price: 3 }), [behavior('body.unit_price')]);
+    expect(r).toMatchObject({ verdict: 'POTENTIAL_DIFFERENCE', note: UNSTABLE });
   });
 });

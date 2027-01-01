@@ -498,10 +498,14 @@ function unstableProtectedPaths(
   const linked = behaviorsLinkedTo(behaviors, plan);
   const isProtected = (s: SuppressedDiff) =>
     linked.some((b) => {
-      // "body.stock" names one field: its word "body" must not match every noisy body field.
+      const observable = b.observable.toLowerCase();
       const [container, ...rest] = s.path.split('.');
-      const field = b.observable.toLowerCase() === container ? container : rest.join('.');
-      return isBehaviorViolated(b, [{ ...s.diff, field }]);
+      // "response body" names everything in the body; in "body.stock" the word "body" must not.
+      const whole = observable.split(/[^a-z0-9]+/).at(-1) === container;
+      return (
+        s.diff.field.toLowerCase().includes(observable) ||
+        isBehaviorViolated(b, [{ ...s.diff, field: whole ? container : rest.join('.') }])
+      );
     });
   return [...new Set(suppressed.filter(isProtected).map((s) => s.path))];
 }
