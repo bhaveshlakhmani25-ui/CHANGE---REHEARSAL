@@ -1,0 +1,94 @@
+/**
+ * Noise rules: fields the base revision disagrees with itself on, run to run, do not count against the PR.
+ * Everything here errs towards showing a difference; a hidden regression is the worst outcome.
+ */
+
+import type { ScenarioExecutionResult, StepExecutionResult } from '../execution/model.js';
+import { contractPath, matchSteps } from './matching.js';
+import type { ObservationFieldDiff, StepComparisonResult } from './model.js';
+
+export interface SuppressedDiff {
+  stepId: string;
+  sequence: number;
+  diff: ObservationFieldDiff;
+  path: string;
+  baseA: unknown;
+  baseB?: unknown;
+  reason: 'base_unstable' | 'ignore_rule';
+}
+
+/** Noise key (step + contract path) → a value base B returned there. */
+export type NoiseMap = Map<string, unknown>;
+
+// shortcut: contract paths drop array indexes, so a noisy items[0].x also covers items[1].x in that step;
+// key on the index too if that ever hides something real.
+const noiseKey = (stepId: string, path: string) => JSON.stringify([stepId, path]);
+
+/**
+ * Diffs that noise may explain: a same-type scalar change that is not an HTTP status, a reorder,
+ * or under an array that changed length (indexes shift, so elements no longer line up).
+ */
+function eligible(diffs: ObservationFieldDiff[]): ObservationFieldDiff[] {
+  const resized = diffs
+    .filter((d) => (d.kind === 'added' || d.kind === 'removed') && d.field.endsWith(']'))
+    .map((d) => d.field.slice(0, d.field.lastIndexOf('[') + 1));
+  return diffs.filter(
+    (d) =>
+      d.kind === 'changed' &&
+      !d.reordered &&
+      ['string', 'number', 'boolean'].includes(typeof d.baselineValue) &&
+      typeof d.baselineValue === typeof d.candidateValue &&
+      contractPath(d.field) !== 'status' &&
+      !resized.some((prefix) => d.field.startsWith(prefix)),
+  );
+}
+
+const first = (steps: StepExecutionResult[]) => [...steps].sort((a, b) => a.sequence - b.sequence)[0];
+
+/**
+ * Compare two runs of the base revision. Only call this for journeys that have a seed step:
+ * the planner rewrites step ids, so the seed is recognised as the first step of the run.
+ */
+export function learnNoise(baseA: ScenarioExecutionResult, baseB: ScenarioExecutionResult): NoiseMap {
+  const noise: NoiseMap = new Map();
+  const seedA = first(baseA.steps);
+  const seedB = first(baseB.steps);
+  const seeded = seedA?.status === 'passed' && seedB?.status === 'passed' && seedA.stepId === seedB.stepId;
+  const ran = [...baseA.steps, ...baseB.steps].every((s) => s.status === 'passed' || s.status === 'failed');
+  if (!seeded || !ran) return noise;
+
+  for (const step of matchSteps(baseA.steps, baseB.steps)) {
+    // A different HTTP status means a different response altogether, not a noisy field.
+    if (step.fieldDiffs.some((d) => contractPath(d.field) === 'status')) continue;
+    for (const d of eligible(step.fieldDiffs)) noise.set(noiseKey(step.stepId, contractPath(d.field)), d.candidateValue);
+  }
+  return noise;
+}
+
+/** Move the diffs that noise explains out of the step results. The input is left untouched. */
+export function splitNoise(
+  steps: StepComparisonResult[],
+  noise: NoiseMap,
+): { steps: StepComparisonResult[]; suppressed: SuppressedDiff[] } {
+  const suppressed: SuppressedDiff[] = [];
+  const kept = steps.map((step) => {
+    const candidates = new Set(eligible(step.fieldDiffs));
+    const fieldDiffs = step.fieldDiffs.filter((diff) => {
+      const path = contractPath(diff.field);
+      const key = noiseKey(step.stepId, path);
+      if (!candidates.has(diff) || !noise.has(key)) return true;
+      suppressed.push({
+        stepId: step.stepId,
+        sequence: step.sequence,
+        diff,
+        path,
+        baseA: diff.baselineValue,
+        baseB: noise.get(key),
+        reason: 'base_unstable',
+      });
+      return false;
+    });
+    return { ...step, fieldDiffs };
+  });
+  return { steps: kept, suppressed };
+}

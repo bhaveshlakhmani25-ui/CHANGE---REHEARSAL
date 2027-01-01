@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { contractPath, extractFieldDiffs, compareStepObservations } from '../../engine/comparison/matching.js';
+import { contractPath, extractFieldDiffs, compareStepObservations, matchSteps } from '../../engine/comparison/matching.js';
 import { serializeDifferenceRecord, deserializeDifferenceRecord } from '../../engine/comparison/serialization.js';
 import type { BehavioralDifferenceRecord } from '../../engine/comparison/model.js';
 import { normalizeHttpObservation } from '../../engine/execution/normalization.js';
+import type { ExecutionStatus, ScenarioExecutionResult, StepExecutionResult } from '../../engine/execution/model.js';
+import { learnNoise, splitNoise } from '../../engine/comparison/noise.js';
+import { toBehaviorModel } from '../../engine/rehearsal-config.js';
+import { generateScenarioPlan } from '../../engine/scenario/generator.js';
 
 const kinds = (a: unknown, b: unknown) => extractFieldDiffs(a, b, 'body').map((d) => d.kind);
 
@@ -50,5 +54,125 @@ describe('field diff kinds', () => {
     };
     const out = deserializeDifferenceRecord(serializeDifferenceRecord(record));
     expect(out.stepResults[0].fieldDiffs[0]).toMatchObject({ kind: 'changed', reordered: true });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Noise rules
+// ---------------------------------------------------------------------------
+
+type Step = { body?: unknown; status?: number; exec?: ExecutionStatus; id?: string };
+
+function run(steps: Step[]): ScenarioExecutionResult {
+  return {
+    steps: steps.map((s, i): StepExecutionResult => {
+      const status = s.status ?? 200;
+      return {
+        stepId: s.id ?? `sstep-${i + 1}`,
+        sequence: i + 1,
+        status: s.exec ?? (status >= 400 ? 'failed' : 'passed'),
+        durationMs: 0,
+        observations: [normalizeHttpObservation(status, {}, s.body ?? null, 's')],
+      };
+    }),
+  } as ScenarioExecutionResult;
+}
+
+const seed: Step = { body: { ok: true } };
+const journey = (...steps: Step[]) => run([seed, ...steps]);
+/** Suppressed paths and what is left, comparing base A to the PR with noise learned from base A and B. */
+function judge(a: Step[], b: Step[], pr: Step[]) {
+  const baseA = journey(...a);
+  const noise = learnNoise(baseA, journey(...b));
+  return splitNoise(matchSteps(baseA.steps, journey(...pr).steps), noise);
+}
+const left = (r: ReturnType<typeof judge>) => r.steps.flatMap((s) => s.fieldDiffs.map((d) => contractPath(d.field)));
+
+describe('noise rules', () => {
+  it('suppresses a field base disagrees with itself on, keeping all three values', () => {
+    const r = judge([{ body: { t: 1 } }], [{ body: { t: 2 } }], [{ body: { t: 3 } }]);
+    expect(left(r)).toEqual([]);
+    expect(r.suppressed).toEqual([
+      expect.objectContaining({ stepId: 'sstep-2', sequence: 2, path: 'body.t', baseA: 1, baseB: 2, reason: 'base_unstable' }),
+    ]);
+    expect(r.suppressed[0].diff.candidateValue).toBe(3);
+  });
+
+  it('does not suppress the same path in another step', () => {
+    const r = judge(
+      [{ body: { stock: 1 } }, { body: { stock: 1 } }],
+      [{ body: { stock: 2 } }, { body: { stock: 1 } }],
+      [{ body: { stock: 1 } }, { body: { stock: 3 } }],
+    );
+    expect(r.suppressed).toEqual([]);
+    expect(r.steps.find((s) => s.stepId === 'sstep-3')!.fieldDiffs).toHaveLength(1);
+  });
+
+  it.each([
+    ['added field', {}, { x: 1 }, { x: 2 }],
+    ['removed field', { x: 1 }, { x: 2 }, {}],
+    ['type change', { x: 1 }, { x: 2 }, { x: '1' }],
+    ['change to null', { x: 1 }, { x: 2 }, { x: null }],
+    ['change from null', { x: null }, { x: 2 }, { x: 1 }],
+    ['array length change', { x: [1] }, { x: [2] }, { x: [1, 1] }],
+    ['reorder', { x: [1, 2] }, { x: [3, 4] }, { x: [2, 1] }],
+  ])('never suppresses: %s', (_name, a, b, pr) => {
+    expect(left(judge([{ body: a }], [{ body: b }], [{ body: pr }])).length).toBeGreaterThan(0);
+  });
+
+  it('never suppresses the HTTP status, but does treat body.status as a field', () => {
+    const noise = new Map([[JSON.stringify(['sstep-2', 'status']), 201]]);
+    const steps = matchSteps(journey({}).steps, journey({ status: 201 }).steps);
+    expect(splitNoise(steps, noise).suppressed).toEqual([]);
+    const r = judge([{ body: { status: 'a' } }], [{ body: { status: 'b' } }], [{ body: { status: 'c' } }]);
+    expect(r.suppressed).toHaveLength(1);
+  });
+
+  it('does not learn from an index shift after an array length change', () => {
+    const two = { items: [{ id: 1, price: 10 }, { id: 2, price: 20 }] };
+    const one = { items: [{ id: 2, price: 20 }] };
+    const r = judge([{ body: two }], [{ body: one }], [{ body: { items: [{ id: 1, price: 99 }, { id: 2, price: 20 }] } }]);
+    expect(r.suppressed).toEqual([]);
+    expect(left(r)).toEqual(['body.items.price']);
+  });
+
+  it('does not suppress a value that moved because the PR array changed length', () => {
+    const list = (...v: number[]) => [{ body: { v } }];
+    expect(judge(list(1, 2), list(8, 9), list(2)).suppressed).toEqual([]);
+  });
+
+  it('learns nothing from an unstable HTTP status step', () => {
+    const noise = learnNoise(journey({ body: { t: 1 } }), journey({ status: 500, body: { t: 2 } }));
+    expect(noise.size).toBe(0);
+  });
+
+  it('learns nothing unless the seed and every step ran', () => {
+    const a = journey({ body: { t: 1 } });
+    const b = (first: Step, second: Step = { body: { t: 2 } }) => run([first, second]);
+    expect(learnNoise(a, b(seed)).size).toBe(1);
+    expect(learnNoise(a, b({ status: 500 })).size).toBe(0);
+    expect(learnNoise(b({ status: 500 }), b(seed)).size).toBe(0);
+    for (const exec of ['blocked', 'timed_out', 'error'] as const) {
+      expect(learnNoise(a, b(seed, { body: { t: 2 }, exec })).size).toBe(0);
+    }
+    expect(learnNoise(a, run([])).size).toBe(0);
+    expect(learnNoise(a, run([{ body: { t: 2 }, id: 'other' }])).size).toBe(0);
+  });
+
+  it('the real planner puts the seed first and hides its -seed id', () => {
+    const { journeys } = toBehaviorModel({
+      service: { start: 'x', healthPath: '/h', seedPath: '/seed' },
+      journeys: [{ id: 'j', name: 'J', steps: [{ description: 'read', path: '/a' }] }],
+    });
+    const first = generateScenarioPlan(journeys, []).plans[0].steps[0];
+    expect(first).toMatchObject({ sequence: 1, sourceStepId: 'j-seed' });
+    expect(first.id).not.toMatch(/-seed$/);
+  });
+
+  it('does not mutate its input', () => {
+    const steps = matchSteps(journey({ body: { t: 1 } }).steps, journey({ body: { t: 3 } }).steps);
+    const copy = structuredClone(steps);
+    splitNoise(steps, learnNoise(journey({ body: { t: 1 } }), journey({ body: { t: 2 } })));
+    expect(steps).toEqual(copy);
   });
 });
