@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { EngineError } from '../errors.js';
+import { liveDirs } from '../execution/cleanup.js';
 import type { CoverageReport } from '../../shared/contracts.js';
 
 export type { CoverageReport };
@@ -99,7 +100,16 @@ export async function createCoverageCollector(): Promise<CoverageCollector> {
   const seen = new Set<string>();
   let requests = 0;
 
+  const dispose = async () => {
+    // Without the stop request, a service that exits later would write its dump and recreate the directory.
+    await ask(STOP).catch(() => undefined);
+    await rm(root, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    liveDirs.delete(dispose);
+  };
+  liveDirs.add(dispose);
+
   return {
+    dispose,
     env: {
       NODE_V8_COVERAGE: dumps,
       // Node's NODE_OPTIONS parser takes double quotes with backslash escapes, like JSON.
@@ -122,11 +132,6 @@ export async function createCoverageCollector(): Promise<CoverageCollector> {
       } catch {
         return null;
       }
-    },
-    async dispose() {
-      // Without the stop request, a service that exits later would write its dump and recreate the directory.
-      await ask(STOP).catch(() => undefined);
-      await rm(root, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     },
   };
 }

@@ -23,6 +23,7 @@ import type { BehaviorJourney, BehaviorProtectedBehavior } from './behavior/mode
 import { RehearsalExecutor } from './execution/executor.js';
 import { HttpAdapter } from './execution/http-adapter.js';
 import type { ExecutionTarget, PairedExecutionResult, ScenarioExecutionResult, StepExecutionResult } from './execution/model.js';
+import { haltIfInterrupted } from './execution/cleanup.js';
 import { addWorktree, startService, type RunningService, type Worktree } from './execution/local-runner.js';
 import { compareAll, violatedBehaviors } from './comparison/comparator.js';
 import { checkExpectedChanges, declares, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
@@ -210,6 +211,7 @@ export async function rehearse(
       ? await runNoisePass(executor, generation.plans, paired, targets.baseline, input.runId)
       : { noise: [], second: [], pass: { ran: false, skipped_reason: `${CONFIG_FILE} has no service.seedPath, so base cannot be reset for a second run` } };
 
+    await haltIfInterrupted();
     onProgress({ ...builds, phase: 'comparing' });
     const comparisonInputs = generation.plans.map((plan, i) => ({
       pairedResult: paired[i],
@@ -358,7 +360,8 @@ export async function rehearse(
     onProgress({ ...builds, phase: 'completed' });
     return { report, replays, capsules, ...(focus ? { focusJourneyId: focus.journey_id } : {}) };
   } finally {
-    services.forEach((s) => s.stop());
+    await haltIfInterrupted(); // the signal handler cleans up, and results from stopped services mean nothing
+    await Promise.all(services.map((s) => s.stop()));
     await Promise.all([...worktrees.map((w) => w.remove()), ...Object.values(collectors).map((c) => c.dispose())]);
   }
 }
