@@ -35,7 +35,7 @@
       "name": "Fetch Product Details",
       "description": "Product details are returned for a known product.",
       "steps": [
-        { "description": "Read product details", "method": "GET", "path": "/products/product-99", "expect": "intentional: the caching change may add a Cache-Control header" }
+        { "description": "Read product details", "method": "GET", "path": "/products/product-99" }
       ]
     },
     {

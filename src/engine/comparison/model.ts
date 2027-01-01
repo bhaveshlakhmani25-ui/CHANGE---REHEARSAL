@@ -13,7 +13,7 @@
  *
  * Verdict semantics:
  *   PRESERVED           — baseline and candidate normalized observations are equivalent
- *   INTENTIONAL_CHANGE  — difference is explicitly expected per the scenario plan
+ *   INTENTIONAL_CHANGE  — every difference was declared as an expected change
  *   REGRESSION          — difference violates a protected behavior with
  *                         confirmed/test_derived/contract_derived evidence
  *   POTENTIAL_DIFFERENCE — difference was detected but cannot be confidently classified
@@ -24,6 +24,7 @@
  * Phase: R06
  */
 
+import type { ExpectedChange } from '../../shared/contracts.js';
 import type { ConfidenceLevel, BehaviorProvenance } from '../behavior/model.js';
 import type { ExecutionStatus } from '../execution/model.js';
 import type { NoiseMap, SuppressedDiff } from './noise.js';
@@ -46,7 +47,7 @@ export type { ConfidenceLevel, BehaviorProvenance, ExecutionStatus };
  */
 export type ComparisonVerdict =
   | 'PRESERVED'            // observations are equivalent
-  | 'INTENTIONAL_CHANGE'   // difference is explicitly expected
+  | 'INTENTIONAL_CHANGE'   // every difference was declared
   | 'REGRESSION'           // protected behavior violated with sufficient evidence
   | 'POTENTIAL_DIFFERENCE' // difference detected; classification uncertain
   | 'INCONCLUSIVE';        // insufficient execution evidence (infra failure)
@@ -164,6 +165,12 @@ export interface BehavioralDifferenceRecord {
   /** Diffs taken out of stepResults because noise explains them; absent when there are none. */
   suppressed?: SuppressedDiff[];
 
+  /** Declared expected changes that cover a difference here, whatever the verdict; absent when none. */
+  declarations?: ExpectedChange[];
+
+  /** ID of the protected behavior those declarations would otherwise have violated. */
+  overridesProtectedBehavior?: string;
+
   /** Why the verdict is not what the remaining diffs alone would give. */
   note?: string;
 
@@ -225,6 +232,8 @@ export interface ComparisonInput {
   protectedBehaviors: import('../behavior/model.js').BehaviorProtectedBehavior[];
   /** Fields base disagreed with itself on (learnNoise). Absent when base ran only once. */
   noise?: NoiseMap;
+  /** Validated expected changes the PR declared. */
+  expectedChanges?: ExpectedChange[];
 }
 
 // ---------------------------------------------------------------------------
