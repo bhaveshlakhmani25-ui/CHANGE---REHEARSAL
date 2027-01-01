@@ -117,7 +117,9 @@ describe('noise rules', () => {
     ['array length change', { x: [1] }, { x: [2] }, { x: [1, 1] }],
     ['reorder', { x: [1, 2] }, { x: [3, 4] }, { x: [2, 1] }],
   ])('never suppresses: %s', (_name, a, b, pr) => {
-    expect(left(judge([{ body: a }], [{ body: b }], [{ body: pr }])).length).toBeGreaterThan(0);
+    const r = judge([{ body: a }], [{ body: b }], [{ body: pr }]);
+    expect(r.suppressed).toEqual([]);
+    expect(left(r).length).toBeGreaterThan(0);
   });
 
   it('never suppresses the HTTP status, but does treat body.status as a field', () => {
@@ -144,6 +146,32 @@ describe('noise rules', () => {
   it('learns nothing from an unstable HTTP status step', () => {
     const noise = learnNoise(journey({ body: { t: 1 } }), journey({ status: 500, body: { t: 2 } }));
     expect(noise.size).toBe(0);
+  });
+
+  it('never learns or suppresses a whole body', () => {
+    const r = judge([{ body: 'id 1 total 10' }], [{ body: 'id 2 total 10' }], [{ body: 'id 3 total 99' }]);
+    expect(r.suppressed).toEqual([]);
+    expect(left(r)).toEqual(['body']);
+    const steps = matchSteps(journey({ body: 'a' }).steps, journey({ body: 'b' }).steps);
+    expect(splitNoise(steps, new Map([[JSON.stringify(['sstep-2', 'body']), 'c']])).suppressed).toEqual([]);
+  });
+
+  it('does not learn a value that only moved between reordered elements, but still learns the volatile one', () => {
+    const items = (...v: [number, number][]) => [{ body: { items: v.map(([p, at]) => ({ p, at })) } }];
+    const r = judge(items([10, 1], [20, 2]), items([20, 3], [10, 4]), items([99, 5], [20, 6]));
+    expect(left(r)).toEqual(['body.items.p']);
+    expect(r.suppressed.map((d) => d.path)).toEqual(['body.items.at', 'body.items.at']);
+  });
+
+  it('does not learn from a sliding window', () => {
+    const list = (...v: number[]) => [{ body: { v } }];
+    expect(judge(list(1, 2), list(2, 3), list(7, 8)).suppressed).toEqual([]);
+  });
+
+  it('learns nothing from the first step whose HTTP status differs onwards', () => {
+    const t = (n: number, status = 200): Step => ({ status, body: { t: n } });
+    const r = judge([t(1), t(1), t(1)], [t(2), t(2, 500), t(2)], [t(3), t(3), t(3)]);
+    expect(r.suppressed.map((d) => d.stepId)).toEqual(['sstep-2']);
   });
 
   it('learns nothing unless the seed and every step ran', () => {

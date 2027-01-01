@@ -25,8 +25,8 @@ export type NoiseMap = Map<string, unknown>;
 const noiseKey = (stepId: string, path: string) => JSON.stringify([stepId, path]);
 
 /**
- * Diffs that noise may explain: a same-type scalar change that is not an HTTP status, a reorder,
- * or under an array that changed length (indexes shift, so elements no longer line up).
+ * Diffs that noise may explain: a same-type scalar change that is not an HTTP status, a whole body,
+ * a reorder, or under an array that changed length (indexes shift, so elements no longer line up).
  */
 function eligible(diffs: ObservationFieldDiff[]): ObservationFieldDiff[] {
   const resized = diffs
@@ -38,8 +38,19 @@ function eligible(diffs: ObservationFieldDiff[]): ObservationFieldDiff[] {
       !d.reordered &&
       ['string', 'number', 'boolean'].includes(typeof d.baselineValue) &&
       typeof d.baselineValue === typeof d.candidateValue &&
-      contractPath(d.field) !== 'status' &&
+      // A whole (text) body as one value would hide any change in it.
+      !['status', 'body'].includes(contractPath(d.field)) &&
       !resized.some((prefix) => d.field.startsWith(prefix)),
+  );
+}
+
+/** Paths where a base A value turns up among base B's: list elements that do not line up, not noise. */
+function movedPaths(diffs: ObservationFieldDiff[]): Set<string> {
+  const inB = new Set(diffs.map((d) => JSON.stringify([contractPath(d.field), d.candidateValue])));
+  return new Set(
+    diffs
+      .filter((d) => inB.has(JSON.stringify([contractPath(d.field), d.baselineValue])))
+      .map((d) => contractPath(d.field)),
   );
 }
 
@@ -58,9 +69,14 @@ export function learnNoise(baseA: ScenarioExecutionResult, baseB: ScenarioExecut
   if (!seeded || !ran) return noise;
 
   for (const step of matchSteps(baseA.steps, baseB.steps)) {
-    // A different HTTP status means a different response altogether, not a noisy field.
-    if (step.fieldDiffs.some((d) => contractPath(d.field) === 'status')) continue;
-    for (const d of eligible(step.fieldDiffs)) noise.set(noiseKey(step.stepId, contractPath(d.field)), d.candidateValue);
+    // A different HTTP status means the runs' state has diverged: nothing from here on is comparable.
+    if (step.fieldDiffs.some((d) => contractPath(d.field) === 'status')) break;
+    const diffs = eligible(step.fieldDiffs);
+    const moved = movedPaths(diffs);
+    for (const d of diffs) {
+      const path = contractPath(d.field);
+      if (!moved.has(path)) noise.set(noiseKey(step.stepId, path), d.candidateValue);
+    }
   }
   return noise;
 }
