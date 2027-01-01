@@ -166,6 +166,12 @@ describe('askAdvisor', () => {
     expect(await askAdvisor('m', question, { baseUrl: 'http://[' })).toEqual(unavailable);
   });
 
+  it('does not leak credentials from the host into the note', async () => {
+    const answer = await askAdvisor('m', question, { baseUrl: 'http://user:secret@127.0.0.1:1' });
+    expect(answer).toEqual(unavailable);
+    expect(JSON.stringify(answer)).not.toContain('secret');
+  });
+
   it('is unavailable when the server never answers', async () => {
     const { baseUrl } = await ollama(() => null);
     expect(await askAdvisor('m', question, { baseUrl, timeoutMs: 100 })).toEqual(unavailable);

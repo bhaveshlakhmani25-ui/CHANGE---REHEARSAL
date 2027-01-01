@@ -110,6 +110,8 @@ export async function askAdvisor(
     if (valid.length < SAMPLES) return null;
     return valid.find((o) => o.suggestion === 'needs_review') ?? valid[0];
   } catch (err) {
-    return { unavailable: err instanceof Error ? err.message : String(err) };
+    // Fixed text: a raw message can carry OLLAMA_HOST credentials or response text into a PR comment.
+    const timedOut = err instanceof Error && err.name === 'TimeoutError';
+    return { unavailable: timedOut ? 'Ollama did not answer in time' : 'Ollama could not be reached or sent an unreadable reply' };
   }
 }
