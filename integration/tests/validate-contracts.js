@@ -306,7 +306,8 @@ const validReport = {
       confidence_source: "test_derived",
       is_regression: true,
       regression_id: "reg-001",
-      evidence_ref: "obs-001"
+      evidence_ref: "obs-001",
+      advisor: { suggestion: "needs_review", intent_quote: "cache reads", field: "body.stock", diff_quote: "max-age=60" }
     },
     {
       journey_id: "jrn-002",
@@ -358,6 +359,13 @@ rejectsInvalid(
   { ...validReport, exit_code: 5 },  // 5 not in [0,1,2,3]
   "Report with exit_code=5 is rejected"
 );
+
+const withAdvisor = (advisor) => ({
+  ...validReport,
+  behavioral_diff_rows: [{ ...validReport.behavioral_diff_rows[0], advisor }]
+});
+validatesOk(validate.report, withAdvisor({ unavailable: "Ollama did not answer in time" }), "Report with an unavailable advisor passes");
+rejectsInvalid(validate.report, withAdvisor({ suggestion: "merge" }), "Advisor note without its quotes is rejected");
 
 rejectsInvalid(
   validate.report,

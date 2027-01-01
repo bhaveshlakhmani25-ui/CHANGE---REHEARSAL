@@ -1,9 +1,10 @@
 /**
  * Drives the real engine API over HTTP, the way the CLI and web UI do.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { createApiServer } from '../../server/index.js';
+import { fakeOllama } from '../mocks/fakeOllama.js';
 import type {
   EvidenceCapsule,
   JourneyReplayDetail,
@@ -107,6 +108,44 @@ describe('engine API server', () => {
       expect((await waitForRun(id)).status).toBe('completed');
       const { body } = await api<RehearsalReport>(`/api/rehearsals/${id}/report`);
       expect(body.summary).toMatchObject({ regressions: 0, declared_overrides: 1 });
+    }
+  }, 60_000);
+
+  it('adds the notes of the advisor set in CHANGE_REHEARSAL_ADVISOR', async () => {
+    const fake = await fakeOllama(() => 500);
+    vi.stubEnv('OLLAMA_HOST', fake.host);
+    vi.stubEnv('CHANGE_REHEARSAL_ADVISOR', 'ollama:m:1');
+    try {
+      const start = await api<StartRehearsalResponse>('/api/rehearsals', {
+        method: 'POST',
+        body: JSON.stringify({ repo_path: 'ShopFlow', base_ref: 'main', candidate_ref: 'feature/product-cache', requirement: 'Cache reads' }),
+      });
+      expect((await waitForRun(start.body.run_id)).status).toBe('completed');
+      const { body } = await api<RehearsalReport>(`/api/rehearsals/${start.body.run_id}/report`);
+      expect(body.behavioral_diff_rows.find((r) => r.verdict === 'regression')?.advisor).toEqual({ unavailable: 'Ollama answered HTTP 500' });
+      expect(fake.requests.map((r) => r.model)).toEqual(['m:1']);
+    } finally {
+      vi.unstubAllEnvs();
+      await fake.close();
+    }
+  }, 60_000);
+
+  it('reports a bad CHANGE_REHEARSAL_ADVISOR once at startup and runs without it', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('CHANGE_REHEARSAL_ADVISOR', 'gpt');
+    try {
+      createApiServer();
+      const start = await api<StartRehearsalResponse>('/api/rehearsals', {
+        method: 'POST',
+        body: JSON.stringify({ repo_path: 'ShopFlow', base_ref: 'main', candidate_ref: 'feature/product-cache', requirement: 'Cache reads' }),
+      });
+      expect((await waitForRun(start.body.run_id)).status).toBe('completed');
+      const { body } = await api<RehearsalReport>(`/api/rehearsals/${start.body.run_id}/report`);
+      expect(body.behavioral_diff_rows.some((r) => r.advisor)).toBe(false);
+      expect(logged.mock.calls.flat().filter((m) => String(m).includes('CHANGE_REHEARSAL_ADVISOR'))).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+      vi.unstubAllEnvs();
     }
   }, 60_000);
 

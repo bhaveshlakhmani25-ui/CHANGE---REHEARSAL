@@ -160,6 +160,18 @@ export type Verdict =
   | "potentially_affected"
   | "not_exercised";
 
+/** A local model's note on a difference. It never changes a verdict. */
+export type AdvisorAnswer =
+  | {
+      suggestion: "likely_intended" | "needs_review";
+      /** Copied from the requirement or a declaration's reason. */
+      intent_quote: string;
+      field: string;
+      /** Copied from the code diff. */
+      diff_quote: string;
+    }
+  | { unavailable: string };
+
 export interface BehavioralDiffRow {
   journey_id: string;
   journey_name: string;
@@ -180,6 +192,7 @@ export interface BehavioralDiffRow {
   declarations?: ExpectedChange[];
   /** ID of the protected behavior those declarations override. */
   overrides_protected_behavior?: string;
+  advisor?: AdvisorAnswer;
 }
 
 export interface Observation {

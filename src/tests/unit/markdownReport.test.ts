@@ -298,4 +298,40 @@ describe('renderMarkdownReport', () => {
     );
     expect(md).toContain(': unstable &lt;x&gt;');
   });
+
+  const opinion = {
+    suggestion: 'likely_intended' as const, intent_quote: 'cache <b>|', field: 'body.`stock`', diff_quote: `</details>${'x'.repeat(500)}`,
+  };
+
+  it('shows the advisor notes of regressions and potentially affected journeys, escaped and capped', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.behavioral_diff_rows = (['regression', 'potentially_affected'] as const).map((verdict) => ({
+          ...r.behavioral_diff_rows[0], journey_name: `j|${verdict}`, verdict, advisor: opinion,
+        }));
+      }),
+    );
+    const note = 'advisor (not a verdict): likely intended; intent "cache &lt;b&gt;\\|", field body.\\`stock\\`, diff "&lt;/details&gt;xxx';
+    const regressions = md.slice(md.indexOf('### Regressions'), md.indexOf('### Potentially affected'));
+    // A blank line ends the table, so the note is not read as one of its rows.
+    expect(regressions).toContain(`|\n\n- j\\|regression: ${note}`);
+    expect(md.slice(md.indexOf('### Potentially affected'))).toContain(`- j\\|potentially_affected\n  - ${note}`);
+    expect(md).not.toContain('</details>');
+    expect(md).not.toContain('x'.repeat(200));
+  });
+
+  it('says why the advisor is unavailable', () => {
+    const md = renderMarkdownReport(
+      report((r) => {
+        r.behavioral_diff_rows[0] = {
+          ...r.behavioral_diff_rows[0], verdict: 'potentially_affected', advisor: { unavailable: 'no <answer>' },
+        };
+      }),
+    );
+    expect(md).toContain('advisor (not a verdict): unavailable, no &lt;answer&gt;');
+  });
+
+  it('has no advisor note without an advisor', () => {
+    expect(renderMarkdownReport(report())).not.toContain('advisor');
+  });
 });

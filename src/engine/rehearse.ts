@@ -9,10 +9,11 @@
  *   → R05 executor with the HttpAdapter
  *   → R06 comparator → R07 capsule + report
  *
- * Deterministic: no LLM is involved in any verdict.
+ * Deterministic: no LLM is involved in any verdict. The optional advisor only adds notes afterwards.
  */
 
 import path from 'node:path';
+import { askAdvisor } from './advisor/ollama.js';
 import { loadRepository } from './repository/loader.js';
 import { extractChange } from './change/extractor.js';
 import { CONFIG_FILE, loadRehearsalConfig, toBehaviorModel } from './rehearsal-config.js';
@@ -27,7 +28,7 @@ import { compareAll } from './comparison/comparator.js';
 import { checkExpectedChanges, declares, EXPECTED_FILE, readExpectedChanges } from './comparison/declarations.js';
 import { contractPath } from './comparison/matching.js';
 import { learnNoise, type NoiseMap } from './comparison/noise.js';
-import type { BehavioralDifferenceRecord } from './comparison/model.js';
+import type { BehavioralDifferenceRecord, ObservationFieldDiff } from './comparison/model.js';
 import {
   changedLines,
   createCoverageCollector,
@@ -38,7 +39,10 @@ import {
 import { buildCapsule } from './evidence/capsule.js';
 import { buildReport, mapVerdict } from './evidence/report.js';
 import { EngineError, isEngineError } from './errors.js';
+import type { FileDiff } from './types.js';
 import type {
+  AdvisorAnswer,
+  BehavioralDiffRow,
   BuildStatus,
   EvidenceCapsule as UiCapsule,
   ExpectedChange,
@@ -58,6 +62,8 @@ export interface RehearseInput {
   requirement?: string;
   /** Replaces the PR's own .change-rehearsal/expected.json when given, even if empty. */
   expectedChanges?: unknown;
+  /** Ollama model that adds notes to unclear rows. It never changes a verdict. */
+  advisor?: string;
   runId: string;
 }
 
@@ -316,15 +322,14 @@ export async function rehearse(
       if (step?.baseline_result && step.candidate_result) {
         regression.evidence.baseline_observation = step.baseline_result;
         regression.evidence.candidate_observation = step.candidate_result;
-        regression.evidence.changed_fields = widest.fields.map((d) => ({
-          path: contractPath(d.field),
-          base: d.kind === 'added' ? undefined : d.baselineValue,
-          candidate: d.kind === 'removed' ? undefined : d.candidateValue,
-        }));
+        regression.evidence.changed_fields = widest.fields.map(toChangedField);
       }
     }
 
     const rows = report.behavioral_diff_rows;
+    if (input.advisor) {
+      await addAdvisorNotes(input.advisor, rows, comparison.differences, change.diffSummary.filesChanged, input.requirement);
+    }
     const focus =
       rows.find((r) => r.verdict === 'regression') ??
       rows.find((r) => r.verdict !== 'preserved' && r.verdict !== 'not_exercised');
@@ -334,6 +339,36 @@ export async function rehearse(
   } finally {
     services.forEach((s) => s.stop());
     await Promise.all([...worktrees.map((w) => w.remove()), ...Object.values(collectors).map((c) => c.dispose())]);
+  }
+}
+
+/** Ask the local model about unclear rows, one at a time, and attach its notes. Call it once all verdicts are final. */
+export async function addAdvisorNotes(
+  model: string,
+  rows: BehavioralDiffRow[],
+  differences: { scenarioId: string; stepResults: { fieldDiffs: ObservationFieldDiff[] }[] }[],
+  files: FileDiff[],
+  requirement = '',
+): Promise<void> {
+  const diff = files
+    // The declarations are the PR's claim, so quoting them would not show that the code does it.
+    .filter((f) => f.path !== EXPECTED_FILE && f.hunks.length > 0)
+    .map((f) => [f.path, ...f.hunks.map((h) => h.content)].join('\n'))
+    .join('\n');
+  if (!diff) return;
+
+  let unavailable: AdvisorAnswer | undefined;
+  for (const row of rows) {
+    if (row.verdict !== 'regression' && row.verdict !== 'potentially_affected') continue;
+    const fields = differences
+      .find((d) => d.scenarioId === row.scenario_id)
+      ?.stepResults.flatMap((s) => s.fieldDiffs.map(toChangedField));
+    const intent = [requirement, ...(row.declarations ?? []).map((d) => d.reason)].filter((t) => t.trim()).join('\n');
+    if (!fields?.length || !intent) continue;
+    const answer = unavailable ?? (await askAdvisor(model, { intent, fields, diff }));
+    if (!answer) continue;
+    if ('unavailable' in answer) unavailable = answer; // the other rows would only wait for the same timeout
+    row.advisor = answer;
   }
 }
 
@@ -378,6 +413,15 @@ async function runNoisePass(
 // ---------------------------------------------------------------------------
 // Engine → UI contract mappers
 // ---------------------------------------------------------------------------
+
+/** An absent side is undefined, which is not the same as null. */
+function toChangedField(d: ObservationFieldDiff): { path: string; base: unknown; candidate: unknown } {
+  return {
+    path: contractPath(d.field),
+    base: d.kind === 'added' ? undefined : d.baselineValue,
+    candidate: d.kind === 'removed' ? undefined : d.candidateValue,
+  };
+}
 
 function toSuppressedNoise(diff: BehavioralDifferenceRecord): SuppressedNoise[] {
   return (diff.suppressed ?? []).map((s) => ({

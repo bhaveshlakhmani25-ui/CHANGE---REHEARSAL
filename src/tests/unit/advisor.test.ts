@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { askAdvisor, parseAdvisorSpec, type AdvisorQuestion } from '../../engine/advisor/ollama.js';
+import { fakeOllama } from '../mocks/fakeOllama.js';
 
 const question: AdvisorQuestion = {
   intent: 'Product reads are now cacheable for sixty seconds.',
@@ -19,42 +18,14 @@ const good = {
   diff_quote: "'max-age=60'",
 };
 
-interface Chat {
-  model: string;
-  stream: boolean;
-  format: unknown;
-  messages: { role: string; content: string }[];
-}
-
-let server: Server | undefined;
+let fake: Awaited<ReturnType<typeof fakeOllama>> | undefined;
 
 afterEach(async () => {
-  server?.closeAllConnections();
-  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
-  server = undefined;
+  await fake?.close();
+  fake = undefined;
 });
 
-/** Fake Ollama: reply(i) is the model's text for request i; a number is an HTTP status; null never answers. */
-async function ollama(reply: (i: number) => string | number | null, delayMs = 0) {
-  const requests: Chat[] = [];
-  server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => (raw += chunk));
-    req.on('end', () => {
-      if (req.method !== 'POST' || req.url !== '/api/chat') return void res.writeHead(404).end();
-      const out = reply(requests.length);
-      requests.push(JSON.parse(raw) as Chat);
-      if (out === null) return;
-      setTimeout(() => {
-        if (typeof out === 'number') return void res.writeHead(out).end('boom');
-        res.end(JSON.stringify({ message: { role: 'assistant', content: out } }));
-      }, delayMs);
-    });
-  });
-  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
-  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { host, baseUrl: `http://${host}`, requests };
-}
+const ollama = async (...args: Parameters<typeof fakeOllama>) => (fake = await fakeOllama(...args));
 
 const json = (...answers: object[]) => (i: number) => JSON.stringify(answers[i] ?? answers[0]);
 
@@ -157,8 +128,8 @@ describe('askAdvisor', () => {
 
   it('is unavailable when nothing listens', async () => {
     const { baseUrl } = await ollama(json(good));
-    await new Promise<void>((resolve) => server!.close(() => resolve()));
-    server = undefined;
+    await fake!.close();
+    fake = undefined;
     expect(await askAdvisor('m', question, { baseUrl })).toEqual(unavailable);
   });
 

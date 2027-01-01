@@ -12,6 +12,8 @@
  * repo_path "ShopFlow" runs the bundled demo repo. Any other value must be a
  * local git repository with a change-rehearsal.json at the base ref.
  *
+ * CHANGE_REHEARSAL_ADVISOR=ollama:<model> adds a local model's notes to unclear rows.
+ *
  * shortcut: runs live in memory and execute local processes; this server is for
  * a developer's own machine. Hosted, multi-user runs are Phase 2.
  */
@@ -22,6 +24,7 @@ import { pathToFileURL } from 'node:url';
 import { rehearse, BuildFailedError, type RehearseOutcome } from '../engine/rehearse.js';
 import { resolveRepoPath } from '../engine/demo/shopflow-repo.js';
 import { EngineError } from '../engine/errors.js';
+import { parseAdvisorSpec } from '../engine/advisor/ollama.js';
 import { validateExpectedChanges } from '../engine/comparison/declarations.js';
 import type {
   ExpectedChange,
@@ -39,6 +42,8 @@ interface Run {
 }
 
 const runs = new Map<string, Run>();
+const advisorModel = () => parseAdvisorSpec(process.env.CHANGE_REHEARSAL_ADVISOR ?? '');
+
 class HttpError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) {
     super(message);
@@ -98,6 +103,7 @@ export function startRun(request: StartRehearsalRequest): StartRehearsalResponse
 
   void (async () => {
     try {
+      const advisor = advisorModel();
       const repoPath = await resolveRepoPath(request.repo_path);
       run.outcome = await rehearse(
         {
@@ -106,6 +112,7 @@ export function startRun(request: StartRehearsalRequest): StartRehearsalResponse
           candidateRef: request.candidate_ref,
           ...(request.requirement ? { requirement: request.requirement } : {}),
           ...(request.expected_changes ? { expectedChanges: request.expected_changes } : {}),
+          ...(advisor ? { advisor } : {}),
           runId,
         },
         (p) => Object.assign(run.status, p),
@@ -215,6 +222,9 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
 }
 
 export function createApiServer() {
+  if (process.env.CHANGE_REHEARSAL_ADVISOR && !advisorModel()) {
+    console.error('CHANGE_REHEARSAL_ADVISOR must look like ollama:<model>. Running without an advisor.');
+  }
   return createServer((req, res) => void handle(req, res));
 }
 

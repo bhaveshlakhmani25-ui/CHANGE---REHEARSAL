@@ -2,7 +2,7 @@
  * Markdown report for PR comments and GitHub job summaries.
  * Pure: report in, Markdown string out. Most urgent sections first; empty sections are omitted.
  */
-import type { BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
+import type { AdvisorAnswer, BehavioralDiffRow, FinalVerdict, Regression, RehearsalReport } from "../../shared/contracts.js";
 
 const MAX_CELL = 120;
 const MAX_FIELDS = 8;
@@ -78,6 +78,14 @@ function regressionRows(g: Regression): string[] {
   return shown;
 }
 
+/** The quotes were written by a model that read untrusted text. */
+const advisorNote = (a: AdvisorAnswer): string =>
+  "advisor (not a verdict): " +
+  ("unavailable" in a
+    ? `unavailable, ${mdCell(a.unavailable)}`
+    : `${a.suggestion === "likely_intended" ? "likely intended" : "needs review"}; ` +
+      `intent "${mdCell(a.intent_quote)}", field ${mdCell(a.field)}, diff "${mdCell(a.diff_quote)}"`);
+
 /** One bullet per journey, with the declarations that matched it quoted below. */
 const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => r.note) =>
   rows.flatMap((r) => {
@@ -85,6 +93,7 @@ const bullets = (rows: BehavioralDiffRow[], textOf = (r: BehavioralDiffRow) => r
     const declared = r.declarations ?? [];
     return [
       `- ${mdCell(r.journey_name)}${text ? `: ${mdCell(text)}` : ""}`,
+      ...(r.advisor ? [`  - ${advisorNote(r.advisor)}`] : []),
       ...declared.slice(0, MAX_FIELDS).map((d) => `  - declared: ${mdCell(d.path)} ${d.change}: ${mdCell(d.reason)}`),
       ...(declared.length > MAX_FIELDS ? [`  - …and ${declared.length - MAX_FIELDS} more declared`] : []),
     ];
@@ -207,6 +216,9 @@ export function renderMarkdownReport(report: RehearsalReport): string {
     "Broken by this PR",
     broken.map((r) => `- ${mdCell(r.journey_name)}: base ran it; the PR timed out or dropped the connection`),
   );
+  const regressionNotes = rows.flatMap((r) =>
+    r.verdict === "regression" && r.advisor ? [`- ${mdCell(r.journey_name)}: ${advisorNote(r.advisor)}`] : [],
+  );
   section(
     "Regressions",
     report.regressions.length
@@ -214,6 +226,7 @@ export function renderMarkdownReport(report: RehearsalReport): string {
           "| Journey | Protected behavior | Field | Base | PR |",
           "| --- | --- | --- | --- | --- |",
           ...report.regressions.flatMap(regressionRows),
+          ...(regressionNotes.length ? ["", ...regressionNotes] : []),
         ]
       : [],
   );

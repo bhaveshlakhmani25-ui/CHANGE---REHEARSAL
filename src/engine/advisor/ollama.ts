@@ -2,20 +2,15 @@
  * Optional local model note on a difference. Advisory only: it never decides a verdict.
  */
 
+import type { AdvisorAnswer } from '../../shared/contracts.js';
+
 export interface AdvisorQuestion {
   intent: string;
   fields: { path: string; base: unknown; candidate: unknown }[];
   diff: string;
 }
 
-type Opinion = {
-  suggestion: 'likely_intended' | 'needs_review';
-  intent_quote: string;
-  field: string;
-  diff_quote: string;
-};
-
-export type AdvisorAnswer = Opinion | { unavailable: string };
+type Opinion = Exclude<AdvisorAnswer, { unavailable: string }>;
 
 const DEFAULT_HOST = 'http://127.0.0.1:11434';
 const DEFAULT_TIMEOUT_MS = 20_000;
